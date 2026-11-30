@@ -164,6 +164,20 @@ test("restricted accounts cannot open checkout", async () => {
   const result = await invoke(loadApi({ vendor: { accountStatus: "suspended" }, stripeError: true })["/create-checkout-session"], true, { plan: "feature" });
   assert.equal(result.code, 403);
 });
+
+test("a supplied promotion never silently starts standard checkout", async () => {
+  let created = 0;
+  const checkout = loadApi({ stripeOverrides: {
+    checkout: { sessions: { create: async () => { created++; } } }
+  } })["/create-checkout-session"];
+  for (const [promotionCode, status] of [["WRONG", 400], [["DECEMBER2026"], 400], [" december2026 ", 409]]) {
+    const response = await invoke(checkout, true, { plan: "edit", promotionCode });
+    assert.equal(response.code, status);
+    assert.equal(response.body.url, undefined);
+  }
+  assert.equal(created, 0);
+});
+
 test("Stripe outage is 503, never a confirmed unpaid response", async () => {
   const result = await invoke(loadApi({ stripeError: true })["/verify-membership"]);
   assert.equal(result.code, 503);

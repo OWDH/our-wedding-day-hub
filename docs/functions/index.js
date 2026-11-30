@@ -10,6 +10,7 @@ const cors = require("cors");
 const Stripe = require("stripe");
 const { Resend } = require("resend");
 const sharp = require("sharp");
+const { promotionCodeStatus } = require("./december-promotion");
 const { COMPLIMENTARY_CLAIM, INVITE_COLLECTION, invitationDocumentId,
   isValidInviteRecord, hasVerifiedComplimentaryClaim } = require("./founding-invites");
 const path = require("path");
@@ -354,6 +355,13 @@ app.post("/create-checkout-session", async (req, res) => {
     const decoded = await requireFirebaseUser(req);
     const uid = decoded.uid;
     await requireVendorAccount(uid);
+    const promotion = promotionCodeStatus(req.body && req.body.promotionCode, Date.now());
+    if (promotion === "invalid") {
+      return res.status(400).json({ error: "Invalid promotional code. Review standard pricing before continuing." });
+    }
+    if (promotion !== "standard") {
+      return res.status(409).json({ error: "This promotion is unavailable. Review standard pricing before continuing." });
+    }
     const plan = normalizePlan(req.body && req.body.plan);
     const planPriceId = resolvePlanPriceId(plan);
     if (!planPriceId) return res.status(400).json({ error: "Invalid plan selected." });
