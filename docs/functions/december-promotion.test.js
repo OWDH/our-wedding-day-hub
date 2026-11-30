@@ -1,0 +1,76 @@
+"use strict";
+
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { START_MS, END_MS, promotionCodeStatus, firstRegularBillingMs } = require("./december-promotion");
+
+test("accepts the correct code during December", () => {
+  assert.equal(promotionCodeStatus("DECEMBER2026", Date.parse("2026-12-15T12:00:00+11:00")), "valid");
+});
+
+test("rejects an incorrect code and malformed input", () => {
+  assert.equal(promotionCodeStatus("DEC2026", START_MS), "invalid");
+  assert.equal(promotionCodeStatus(["DECEMBER2026"], START_MS), "invalid");
+});
+
+test("identifies blank and absent codes as standard registration", () => {
+  for (const input of ["", "  ", null, undefined]) {
+    assert.equal(promotionCodeStatus(input, START_MS), "standard");
+  }
+});
+
+test("accepts lowercase and mixed-case codes", () => {
+  assert.equal(promotionCodeStatus("december2026", START_MS), "valid");
+  assert.equal(promotionCodeStatus("DeCeMbEr2026", START_MS), "valid");
+});
+
+test("trims leading and trailing whitespace", () => {
+  assert.equal(promotionCodeStatus("  DECEMBER2026\t", START_MS), "valid");
+});
+
+for (const [label, instant, expected] of [
+  ["immediately before the inclusive start", "2026-11-30T12:59:59.999Z", "outside_window"],
+  ["at the inclusive start", "2026-11-30T13:00:00.000Z", "valid"],
+  ["at 23:59:59 AEDT on 31 December", "2026-12-31T12:59:59.000Z", "valid"],
+  ["at the last millisecond", "2026-12-31T12:59:59.999Z", "valid"],
+  ["at the exclusive end", "2026-12-31T13:00:00.000Z", "outside_window"]
+]) {
+  test(`applies the Sydney window ${label}`, () => {
+    assert.equal(promotionCodeStatus("DECEMBER2026", Date.parse(instant)), expected);
+  });
+}
+
+for (const day of ["01", "10", "15", "28", "29", "30", "31"]) {
+  const februaryDay = day > "28" ? "28" : day;
+  test(`maps ${day} December to ${februaryDay} February in Sydney`, () => {
+    const paidAt = Date.parse(`2026-12-${day}T23:59:59.123+11:00`);
+    const expected = Date.parse(`2027-02-${februaryDay}T23:59:59.123+11:00`);
+    assert.equal(firstRegularBillingMs(paidAt), expected);
+  });
+}
+
+test("uses the Sydney date across the UTC date boundary", () => {
+  assert.equal(firstRegularBillingMs(START_MS), Date.parse("2027-02-01T00:00:00+11:00"));
+});
+
+test("refuses to derive an entitlement from an out-of-window or invalid timestamp", () => {
+  for (const instant of [START_MS - 1, END_MS, END_MS + 1, NaN, "2026-12-12"]) {
+    assert.throws(() => firstRegularBillingMs(instant), RangeError);
+  }
+});
+
+test("requires an explicit sandbox key and five separate price mappings", () => {
+  const { sandboxConfiguration } = require("./verify-december-promotion-billing");
+  const config = {
+    OWDH_PROMOTION_SANDBOX_KEY: "sk_test_synthetic",
+    STRIPE_PRICE_SETUP: "price_mocksetup",
+    STRIPE_PRICE_EDIT: "price_mockedit",
+    STRIPE_PRICE_SPOTLIGHT: "price_mockspotlight",
+    STRIPE_PRICE_FEATURE: "price_mockfeature",
+    STRIPE_PRICE_ICON: "price_mockicon"
+  };
+  assert.equal(sandboxConfiguration(config).prices.setup, config.STRIPE_PRICE_SETUP);
+  assert.throws(() => sandboxConfiguration({ ...config, OWDH_PROMOTION_SANDBOX_KEY: "sk_live_synthetic" }), /sandbox secret key/);
+  assert.throws(() => sandboxConfiguration({ ...config, STRIPE_PRICE_SETUP: "" }), /sandbox Price ID/);
+  assert.throws(() => sandboxConfiguration({ ...config, STRIPE_PRICE_SETUP: config.STRIPE_PRICE_EDIT }), /distinct/);
+});
