@@ -1,5 +1,7 @@
 "use strict";
 
+const { isComplimentaryVendor, membershipPlanFromSubscription, stripeObjectId, invoiceSubscriptionId } = require("./membership");
+
 const PROMOTION_CODE = "DECEMBER2026";
 const START_MS = Date.parse("2026-12-01T00:00:00+11:00");
 const END_MS = Date.parse("2027-01-01T00:00:00+11:00");
@@ -38,4 +40,82 @@ function firstRegularBillingMs(paidAtMs) {
   return Date.UTC(date.year, targetMonth, targetDay) - AEDT_OFFSET_MS + timeOfDayMs;
 }
 
-module.exports = { START_MS, END_MS, REGISTRATION_FEE_CENTS, promotionCodeStatus, firstRegularBillingMs };
+function inWindow(seconds) {
+  return isWithinPromotion(seconds * 1000);
+}
+
+function promotionError(message, status = 400) {
+  return Object.assign(new Error(message), { status, promotionError: true });
+}
+
+function validateCode(value, enabled, seconds) {
+  const state = promotionCodeStatus(value, seconds * 1000);
+  if (state === "standard") return false;
+  if (state === "invalid") throw promotionError("That promo code is invalid. No payment has been taken.");
+  if (!enabled || state === "outside_window") {
+    throw promotionError("This promotion is not available. No payment has been taken.", 409);
+  }
+  return true;
+}
+
+function trialEnd(paidAt) {
+  return firstRegularBillingMs(paidAt * 1000) / 1000;
+}
+
+function checkoutTiming(now) {
+  // Allow 60 seconds of API latency above Stripe's minimum 30-minute lifetime.
+  const END = END_MS / 1000;
+  const expiresAt = Math.max(now + 31 * 60, Math.min(now + 45 * 60, END));
+  const lastEligiblePayment = Math.min(expiresAt, END - 1);
+  return { expiresAt, trialEndsAt: trialEnd(lastEligiblePayment) };
+}
+
+async function eligibleCustomer(stripe, vendor, uid, email) {
+  const blocked = () => promotionError("This offer is available to new vendors only. No payment has been taken.", 403);
+  if (isComplimentaryVendor(vendor) || vendor.foundingVendor || vendor.paidSetupFee
+      || vendor.subscriptionActive || vendor.stripeSubscriptionId
+      || (vendor.paymentStatus && !["pending", "unpaid"].includes(vendor.paymentStatus))) throw blocked();
+  if (!email) throw blocked();
+  const customers = new Map();
+  if (vendor.stripeCustomerId) {
+    const customer = await stripe.customers.retrieve(vendor.stripeCustomerId);
+    if (customer.deleted || (customer.metadata?.firebaseUid && customer.metadata.firebaseUid !== uid)) throw blocked();
+    customers.set(customer.id, customer);
+  }
+  for await (const customer of stripe.customers.list({ email, limit: 100 })) customers.set(customer.id, customer);
+  for (const customer of customers.values()) {
+    for await (const sub of stripe.subscriptions.list({ customer: customer.id, status: "all", limit: 100 })) {
+      if (membershipPlanFromSubscription(sub) && !["incomplete", "incomplete_expired"].includes(sub.status)) throw blocked();
+    }
+  }
+  const owned = [...customers.values()].find(customer =>
+    customer.id === vendor.stripeCustomerId || customer.metadata?.firebaseUid === uid);
+  if (owned && (owned.balance || Object.values(owned.invoice_credit_balance || {}).some(Boolean))) {
+    throw promotionError("Contact support to verify the registration fee for this account.", 409);
+  }
+  return owned?.id || "";
+}
+
+async function paidRegistration(stripe, session, subscription) {
+  const invoiceId = stripeObjectId(session.invoice);
+  if (!invoiceId || session.payment_status !== "paid" || session.currency !== "aud"
+      || session.amount_total !== REGISTRATION_FEE_CENTS || stripeObjectId(session.customer) !== stripeObjectId(subscription.customer)
+      || stripeObjectId(session.subscription) !== subscription.id
+      || subscription.metadata?.promotion !== PROMOTION_CODE || membershipPlanFromSubscription(subscription) !== session.metadata.plan) {
+    throw new Error("December registration payment needs verification.");
+  }
+  const invoice = await stripe.invoices.retrieve(invoiceId);
+  const paidAt = invoice.status_transitions?.paid_at;
+  if (invoice.status !== "paid" || invoice.currency !== "aud" || invoice.amount_paid !== REGISTRATION_FEE_CENTS
+      || !paidAt || stripeObjectId(invoice.customer) !== stripeObjectId(session.customer)
+      || invoice.billing_reason !== "subscription_create" || invoiceSubscriptionId(invoice) !== subscription.id) {
+    throw new Error("December registration invoice needs verification.");
+  }
+  return paidAt;
+}
+
+module.exports = {
+  CODE: PROMOTION_CODE, FEE: REGISTRATION_FEE_CENTS, START_MS, END_MS, REGISTRATION_FEE_CENTS,
+  promotionCodeStatus, firstRegularBillingMs, inWindow, validateCode, trialEnd, checkoutTiming,
+  eligibleCustomer, paidRegistration, promotionError
+};

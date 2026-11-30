@@ -36,6 +36,8 @@ function isAdmin() {
     }
 
     match /foundingVendorInvites/{inviteId} { allow read, write: if false; }
+    match /vendorCheckoutAttempts/{uid} { allow read, write: if false; }
+    match /vendorDecemberRedemptions/{uid} { allow read, write: if false; }
     match /stripeEvents/{eventId} { allow read, write: if false; }
 
     match /users/{userId} {

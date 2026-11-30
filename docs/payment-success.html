@@ -66,10 +66,19 @@
     successBtn.style.display = "inline-flex";
   }
 
-  function showSuccess() {
+  function showSuccess(confirmation) {
     successIcon.textContent = "\u2665";
     successTitle.textContent = "You're all set!";
     successText.textContent = "Your payment has been confirmed. Redirecting you to your dashboard\u2026";
+    if (confirmation.promotion) {
+      const date = new Intl.DateTimeFormat("en-AU", { dateStyle: "long", timeZone: "Australia/Sydney" })
+        .format(new Date(confirmation.promotion.trialEndsAt * 1000));
+      const monthly = (confirmation.promotion.monthlyCents / 100).toFixed(2);
+      successText.textContent = "We received your A$50 registration payment. Your first two months are free. Your A$"
+        + monthly + " monthly subscription starts on " + date + ".";
+      successBtn.style.display = "inline-flex";
+      return;
+    }
     successBtn.style.display = "inline-flex";
     setTimeout(() => { window.location.href = "dashboard.html"; }, 1200);
   }
@@ -148,6 +157,7 @@
           user,
           body: { sessionId }
         });
+        if (confirmed?.payment_review) return { ok: false, paymentReview: true };
         if (confirmed && confirmed.access) {
           return {
             ...confirmed,
@@ -196,7 +206,9 @@
       const confirmation = await confirmWithStripe(user);
       if (confirmation.ok) {
         await trackVerifiedPurchase(confirmation);
-        showSuccess();
+        showSuccess(confirmation);
+      } else if (confirmation.paymentReview) {
+        showError("We received your registration payment and need to review it. Please contact support before making another payment.");
       } else {
         showError("Payment has not yet been verified. Please try your dashboard again shortly or contact support before making another payment.");
       }

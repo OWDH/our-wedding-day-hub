@@ -74,3 +74,32 @@ test("requires an explicit sandbox key and five separate price mappings", () => 
   assert.throws(() => sandboxConfiguration({ ...config, STRIPE_PRICE_SETUP: "" }), /sandbox Price ID/);
   assert.throws(() => sandboxConfiguration({ ...config, STRIPE_PRICE_SETUP: config.STRIPE_PRICE_EDIT }), /distinct/);
 });
+
+const promotion = require("./december-promotion");
+const { PRICE_IDS } = require("./membership");
+
+test("Sydney redemption boundaries are inclusive at the start and exclusive at the end", () => {
+  const start = Date.parse("2026-12-01T00:00:00+11:00") / 1000;
+  const end = Date.parse("2027-01-01T00:00:00+11:00") / 1000;
+  assert.equal(promotion.inWindow(start - 1), false);
+  assert.equal(promotion.inWindow(start), true);
+  assert.equal(promotion.inWindow(end - 1), true);
+  assert.equal(promotion.inWindow(end), false);
+  assert.equal(promotion.checkoutTiming(end - 3600).expiresAt, end - 900);
+  assert.ok(promotion.checkoutTiming(end - 1).expiresAt > end);
+});
+
+test("unpaid signups remain eligible and historical membership is excluded", async () => {
+  const membershipItems = { data: [{ price: PRICE_IDS.icon }] };
+  const stripe = {
+    customers: { list: async function* () { yield { id: "cus_test", metadata: { firebaseUid: "test" } }; } },
+    subscriptions: { list: async function* () { yield { status: "incomplete", items: membershipItems }; } }
+  };
+  const verify = vendor => promotion.eligibleCustomer(stripe, vendor, "test", "test@example.test");
+  assert.equal(await verify({ paymentStatus: "pending" }), "cus_test");
+  for (const vendor of [{ founding: true }, { complimentaryPlan: true }, { paymentStatus: "cancelled" }, { paidSetupFee: true }]) {
+    await assert.rejects(verify(vendor), { status: 403 });
+  }
+  stripe.subscriptions.list = async function* () { yield { status: "canceled", items: membershipItems }; };
+  await assert.rejects(verify({ paymentStatus: "pending" }), { status: 403 });
+});

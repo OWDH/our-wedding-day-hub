@@ -10,9 +10,10 @@ const cors = require("cors");
 const Stripe = require("stripe");
 const { Resend } = require("resend");
 const sharp = require("sharp");
-const { promotionCodeStatus } = require("./december-promotion");
 const { COMPLIMENTARY_CLAIM, INVITE_COLLECTION, invitationDocumentId,
   isValidInviteRecord, hasVerifiedComplimentaryClaim } = require("./founding-invites");
+const { randomUUID } = require("node:crypto");
+const promotion = require("./december-promotion");
 const path = require("path");
 const os = require("os");
 const fs = require("fs");
@@ -54,6 +55,12 @@ const FROM_EMAIL = "noreply@ourweddingdayhub.com";
 const SITE_URL = "https://ourweddingdayhub.com";
 const app = express();
 app.use(cors({ origin: true }));
+const promotionEnabled = () => process.env.DECEMBER_PROMOTION_ENABLED === "true";
+const epochSeconds = () => Math.floor(Date.now() / 1000);
+app.get("/december-promotion", (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ active: promotionEnabled() && promotion.inWindow(epochSeconds()) });
+});
 app.get("/membership-health", (_req, res) => res.json({ version: "20261014-reconciliation-v1" }));
 app.use((req, res, next) => {
   if (req.path === "/stripe-webhook") return express.raw({ type: "application/json" })(req, res, next);
@@ -278,17 +285,21 @@ async function applyGrantFromSession(session, fallbackUid) {
   await requireVendorAccount(uid);
   if (session.mode !== "subscription" || !sessionGrantsAccess(session)) throw new Error("Not a completed membership checkout.");
   let subscriptionStatus = "";
+  let subscription;
   const subscriptionId = stripeObjectId(session.subscription);
   if (!subscriptionId) throw new Error("Membership subscription is missing.");
   if (subscriptionId) {
     try {
-      const sub = await getStripe().subscriptions.retrieve(subscriptionId);
+      const sub = subscription = await getStripe().subscriptions.retrieve(subscriptionId);
       if (!membershipPlanFromSubscription(sub)) throw new Error("Not an OWDH membership subscription.");
       subscriptionStatus = sub.status;
       session = { ...session, metadata: { ...session.metadata, plan: membershipPlanFromSubscription(sub) } };
     } catch (error) {
       throw new Error("Subscription verification unavailable. Please retry.");
     }
+  }
+  if (session.metadata?.promotion === promotion.CODE || subscription.metadata?.promotion === promotion.CODE) {
+    return applyDecemberRegistration(uid, session, subscription);
   }
   if (!subscriptionGrantsAccess(subscriptionStatus)) {
     return { uid, access: false };
@@ -308,6 +319,56 @@ async function applyGrantFromSession(session, fallbackUid) {
   patch.updatedAt = FieldValue.serverTimestamp();
   await db.collection("vendors").doc(uid).set(patch, { merge: true });
   return { uid, access: subscriptionGrantsAccess(subscriptionStatus) };
+}
+
+async function applyDecemberRegistration(uid, session, subscription) {
+  const stripe = getStripe();
+  const paidAt = await promotion.paidRegistration(stripe, session, subscription);
+  const ref = db.collection("vendorDecemberRedemptions").doc(uid);
+  const existing = (await ref.get()).data();
+  if (existing?.subscriptionId && existing.subscriptionId !== subscription.id) {
+    throw new Error("Vendor already has a December redemption.");
+  }
+  if (!promotion.inWindow(paidAt)) {
+    await ref.set({ status: "late_payment_review", sessionId: session.id, subscriptionId: subscription.id, paidAt }, { merge: true });
+    if (subscription.status === "trialing" && !subscription.cancel_at_period_end) {
+      await stripe.subscriptions.update(subscription.id, { cancel_at_period_end: true }, {
+        idempotencyKey: `december-close:${session.id}`
+      });
+    }
+    return { uid, access: false, paymentReview: true };
+  }
+  if (existing?.status === "redeemed") return { uid, access: subscriptionGrantsAccess(subscription.status), trialEndsAt: existing.trialEndsAt };
+  if (subscription.status !== "trialing") return { uid, access: false };
+  const trialEndsAt = promotion.trialEnd(paidAt);
+  if (subscription.trial_end !== trialEndsAt) {
+    await stripe.subscriptions.update(subscription.id, { trial_end: trialEndsAt, proration_behavior: "none" }, {
+      idempotencyKey: `december-trial:${session.id}`
+    });
+  }
+  const vendorRef = db.collection("vendors").doc(uid);
+  await db.runTransaction(async tx => {
+    const [redemption, vendor] = await Promise.all([tx.get(ref), tx.get(vendorRef)]);
+    if (redemption.data()?.status === "redeemed") {
+      if (redemption.data().subscriptionId !== subscription.id) throw new Error("Duplicate December redemption.");
+      return;
+    }
+    if (!vendor.exists || (vendor.data()?.accountStatus && vendor.data().accountStatus !== "active")) {
+      throw new Error("December registration account needs review.");
+    }
+    if (vendor.data().stripeSubscriptionId && vendor.data().stripeSubscriptionId !== subscription.id) {
+      throw new Error("Vendor already has another membership.");
+    }
+    tx.set(ref, { status: "redeemed", sessionId: session.id, subscriptionId: subscription.id, paidAt, trialEndsAt });
+    tx.set(vendorRef, {
+      ...grantMembershipPatch({
+        customerId: stripeObjectId(session.customer), subscriptionId: subscription.id,
+        sessionId: session.id, plan: session.metadata.plan, subscriptionStatus: subscription.status
+      }),
+      paidAt: new Date(paidAt * 1000), updatedAt: FieldValue.serverTimestamp()
+    }, { merge: true });
+  });
+  return { uid, access: true, trialEndsAt };
 }
 
 async function applySubscriptionUpdate(subscription, fallbackUid) {
@@ -338,6 +399,10 @@ async function applySubscriptionUpdate(subscription, fallbackUid) {
   const plan = membershipPlanFromSubscription(subscription);
   if (!plan) return;
   const status = subscription.status;
+  if (subscription.metadata?.promotion === promotion.CODE) {
+    const redemption = (await db.collection("vendorDecemberRedemptions").doc(uid).get()).data();
+    if (redemption?.status !== "redeemed" || redemption.subscriptionId !== subscription.id) return false;
+  }
   // Late invoice notifications for an old cancelled subscription must not
   // revoke access granted by a newer replacement subscription. Apply this
   // safeguard centrally so it also covers invoice.paid webhook events.
@@ -348,23 +413,42 @@ async function applySubscriptionUpdate(subscription, fallbackUid) {
     : revokeMembershipPatch(status);
   patch.updatedAt = FieldValue.serverTimestamp();
   await vendorRef.set(patch, { merge: true });
+  return true;
+}
+
+function checkoutResponse(session) {
+  if (session.metadata?.promotion !== promotion.CODE) return { url: session.url };
+  return {
+    url: session.url,
+    promotion: {
+      upfrontCents: promotion.FEE,
+      monthlyCents: Number(session.metadata.monthlyCents),
+      provisionalTrialEnd: Number(session.metadata.trialEndsAt)
+    }
+  };
 }
 
 app.post("/create-checkout-session", async (req, res) => {
+  let lock;
   try {
     const decoded = await requireFirebaseUser(req);
     const uid = decoded.uid;
     await requireVendorAccount(uid);
-    const promotion = promotionCodeStatus(req.body && req.body.promotionCode, Date.now());
-    if (promotion === "invalid") {
-      return res.status(400).json({ error: "Invalid promotional code. Review standard pricing before continuing." });
-    }
-    if (promotion !== "standard") {
-      return res.status(409).json({ error: "This promotion is unavailable. Review standard pricing before continuing." });
-    }
     const plan = normalizePlan(req.body && req.body.plan);
     const planPriceId = resolvePlanPriceId(plan);
     if (!planPriceId) return res.status(400).json({ error: "Invalid plan selected." });
+    const usePromotion = promotion.validateCode(req.body?.promotionCode, promotionEnabled(), epochSeconds());
+    const lockRef = db.collection("vendorCheckoutAttempts").doc(uid);
+    const owner = randomUUID();
+    let previousAttempt = await db.runTransaction(async tx => {
+      const attempt = (await tx.get(lockRef)).data();
+      if (attempt?.leaseUntil > Date.now()) {
+        throw promotion.promotionError("Your checkout is being prepared. Please wait a moment and try again.", 409);
+      }
+      tx.set(lockRef, { owner, leaseUntil: Date.now() + 120000 }, { merge: true });
+      return attempt?.pending || null;
+    });
+    lock = { ref: lockRef, owner };
     const vendorRef = db.collection("vendors").doc(uid);
     const vendorSnap = await vendorRef.get();
     const vendor = vendorSnap.exists ? vendorSnap.data() : {};
@@ -372,23 +456,44 @@ app.post("/create-checkout-session", async (req, res) => {
     if (await hasServerComplimentaryGrant(uid)) return res.status(409).json({ error: "Membership already active.", alreadyPaid: true });
     const stripe = getStripe();
     let existingSession = null;
-    const email = decoded.email || vendor.email || "";
+    const email = String(decoded.email || vendor.email || "").trim().toLowerCase();
     const liveSub = await findLiveSubscription(stripe, { customerId: vendor.stripeCustomerId || "", email, uid });
     if (liveSub) {
-      await applySubscriptionUpdate(liveSub, uid);
+      if (await applySubscriptionUpdate(liveSub, uid) === false) {
+        throw promotion.promotionError("Your registration payment is being verified. Please contact support before paying again.", 409);
+      }
+      if (usePromotion) throw promotion.promotionError("This offer is available to new vendors only. No payment has been taken.", 403);
       return res.status(409).json({ error: "Membership already active.", alreadyPaid: true });
     }
+    if ((await db.collection("vendorDecemberRedemptions").doc(uid).get()).exists) {
+      throw promotion.promotionError("This account already has a December registration. Contact support before paying again.", 409);
+    }
+    const promoCustomer = usePromotion ? await promotion.eligibleCustomer(stripe, vendor, uid, email) : "";
     if (vendor.stripeCheckoutSessionId) {
       try {
         existingSession = await stripe.checkout.sessions.retrieve(vendor.stripeCheckoutSessionId);
         if (!sessionBelongsToVendor(existingSession, uid, vendor)) return res.status(403).json({ error: "Stored checkout does not belong to this account. Please contact support." });
-        if (canReuseCheckout(existingSession, plan)) return res.json({ url: existingSession.url, reused: true });
+        if (previousAttempt && existingSession.metadata?.checkoutAttempt === previousAttempt.idempotencyKey) {
+          await lock.ref.set({ pending: null }, { merge: true });
+          previousAttempt = null;
+        }
+        const existingPromo = existingSession.metadata?.promotion === promotion.CODE;
+        if (existingPromo === usePromotion && canReuseCheckout(existingSession, plan)) {
+          if (usePromotion && (existingSession.currency !== "aud" || existingSession.amount_total !== promotion.FEE)) {
+            throw promotion.promotionError("The registration total needs verification. Contact support before paying.", 409);
+          }
+          return res.json(checkoutResponse(existingSession));
+        }
+        if (existingSession.status === "complete" && existingSession.payment_status === "unpaid") {
+          throw promotion.promotionError("Your previous payment is pending. Please wait for confirmation before paying again.", 409);
+        }
         if (existingSession.status === "open") {
           await stripe.checkout.sessions.expire(existingSession.id);
           existingSession = { ...existingSession, status: "expired" };
         }
         if (sessionGrantsAccess(existingSession)) {
           const grant = await applyGrantFromSession(existingSession, uid);
+          if (grant.paymentReview) throw promotion.promotionError("Your registration payment needs review. Contact support before paying again.", 409);
           if (grant.access) return res.status(409).json({ error: "Membership already active.", alreadyPaid: true });
         }
       } catch (retrieveError) {
@@ -397,8 +502,13 @@ app.post("/create-checkout-session", async (req, res) => {
         existingSession = { status: "expired" };
       }
     }
-    let customerId = vendor.stripeCustomerId || "";
-    if (!customerId && email) {
+    const attempt = nextCheckoutAttempt(vendor, existingSession);
+    const idempotencyKey = checkoutIdempotencyKey(uid, plan, attempt);
+    if (previousAttempt && (previousAttempt.idempotencyKey !== idempotencyKey || previousAttempt.usePromotion !== usePromotion)) {
+      throw promotion.promotionError("A previous checkout could not be confirmed. Contact support before changing your payment.", 409);
+    }
+    let customerId = usePromotion ? promoCustomer : vendor.stripeCustomerId || "";
+    if (!customerId && email && !usePromotion) {
       const existingCustomers = await stripe.customers.list({ email, limit: 1 });
       if (existingCustomers.data[0]) customerId = existingCustomers.data[0].id;
     }
@@ -406,32 +516,48 @@ app.post("/create-checkout-session", async (req, res) => {
       const customer = await stripe.customers.create({ email: email || undefined, metadata: { firebaseUid: uid } }, { idempotencyKey: customerIdempotencyKey(uid) });
       customerId = customer.id;
     }
-    const attempt = nextCheckoutAttempt(vendor, existingSession);
-    const idempotencyKey = checkoutIdempotencyKey(uid, plan, attempt);
     const [setupPrice, recurringPrice] = await Promise.all([
       stripe.prices.retrieve(PRICE_IDS.setup), stripe.prices.retrieve(planPriceId)
     ]);
     if (!checkoutPriceMatches("setup", setupPrice) || !checkoutPriceMatches(plan, recurringPrice)) {
       return res.status(503).json({ error: "The selected plan's price needs verification. Please contact support before paying." });
     }
-    let session;
-    try {
-      session = await stripe.checkout.sessions.create({
-        mode: "subscription",
-        customer: customerId,
-        client_reference_id: uid,
-        line_items: [{ price: PRICE_IDS.setup, quantity: 1 }, { price: planPriceId, quantity: 1 }],
-        success_url: `${SITE_URL}/payment-success.html?session_id={CHECKOUT_SESSION_ID}`,
-        cancel_url: `${SITE_URL}/payment-required.html`,
-        allow_promotion_codes: true,
-        metadata: { firebaseUid: uid, plan, recurringPriceId: planPriceId },
-        subscription_data: { metadata: { firebaseUid: uid, plan } }
-      }, { idempotencyKey });
-    } catch (createError) {
-      if (createError && createError.code === "idempotency_error" && vendor.stripeCheckoutSessionId) {
-        session = await stripe.checkout.sessions.retrieve(vendor.stripeCheckoutSessionId);
-      } else throw createError;
+    const now = epochSeconds();
+    if (usePromotion) promotion.validateCode(promotion.CODE, promotionEnabled(), now);
+    const timing = usePromotion ? promotion.checkoutTiming(now) : null;
+    const pending = previousAttempt;
+    if (pending && (pending.customerId !== customerId || pending.setupPriceId !== PRICE_IDS.setup || pending.planPriceId !== planPriceId
+        || (pending.timing && pending.timing.expiresAt <= now + 30 * 60)
+        || pending.createdAt < now - 23 * 3600)) {
+      throw promotion.promotionError("A previous checkout could not be confirmed. Please contact support before making another payment.", 409);
     }
+    const reservation = pending || {
+      idempotencyKey, usePromotion, customerId, timing, createdAt: now, setupPriceId: PRICE_IDS.setup, planPriceId
+    };
+    if (!pending) await lock.ref.set({ pending: reservation }, { merge: true });
+    const metadata = { firebaseUid: uid, plan, recurringPriceId: planPriceId, checkoutAttempt: idempotencyKey };
+    const subscriptionMetadata = { firebaseUid: uid, plan };
+    if (usePromotion) {
+      metadata.promotion = subscriptionMetadata.promotion = promotion.CODE;
+      metadata.trialEndsAt = String(reservation.timing.trialEndsAt);
+      metadata.monthlyCents = String(recurringPrice.unit_amount);
+    }
+    const session = await stripe.checkout.sessions.create({
+      mode: "subscription",
+      customer: customerId,
+      client_reference_id: uid,
+      line_items: [{ price: PRICE_IDS.setup, quantity: 1 }, { price: planPriceId, quantity: 1 }],
+      success_url: `${SITE_URL}/payment-success.html?session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${SITE_URL}/payment-required.html`,
+      metadata,
+      subscription_data: { metadata: subscriptionMetadata, ...(usePromotion && { trial_end: reservation.timing.trialEndsAt }) },
+      ...(usePromotion ? {
+        expires_at: reservation.timing.expiresAt,
+        payment_method_types: ["card"],
+        adaptive_pricing: { enabled: false },
+        custom_text: { submit: { message: "Pay A$50 today. The monthly subscription renews automatically after two calendar months from your successful registration payment. Your exact first billing date is based on the Sydney payment time." } }
+      } : { allow_promotion_codes: true })
+    }, { idempotencyKey });
     await vendorRef.set({
       membershipTier: plan,
       paymentStatus: "pending",
@@ -440,11 +566,28 @@ app.post("/create-checkout-session", async (req, res) => {
       stripeCheckoutAttempt: attempt,
       updatedAt: FieldValue.serverTimestamp()
     }, { merge: true });
-    res.json({ url: session.url });
+    await lock.ref.set({ pending: null }, { merge: true });
+    if (usePromotion && (session.currency !== "aud" || session.amount_total !== promotion.FEE)) {
+      if (session.status === "open") await stripe.checkout.sessions.expire(session.id);
+      throw promotion.promotionError("The registration total needs verification. Contact support before paying.", 409);
+    }
+    res.json(checkoutResponse(session));
   } catch (error) {
-    if (error.status === 401 || error.status === 403) return res.status(error.status).json({ error: error.message });
-    console.error("Stripe session error:", error);
+    if (error.promotionError || error.status === 401 || error.status === 403) {
+      return res.status(error.status).json({ error: error.message, promotionError: Boolean(error.promotionError) });
+    }
+    console.error("Stripe session error:", error.type || error.name);
     res.status(503).json({ error: "Payment is not available right now. Please try again before making another payment." });
+  } finally {
+    if (lock) {
+      try {
+        await db.runTransaction(async tx => {
+          if ((await tx.get(lock.ref)).data()?.owner === lock.owner) tx.set(lock.ref, { leaseUntil: 0 }, { merge: true });
+        });
+      } catch (error) {
+        console.error("Checkout lease release failed:", error.name);
+      }
+    }
   }
 });
 
@@ -463,7 +606,11 @@ app.post("/confirm-checkout", async (req, res) => {
     const result = await applyGrantFromSession(session, decoded.uid);
     res.json({
       access: result.access,
-      verified: true,
+      verified: !result.paymentReview,
+      ...(result.paymentReview && { payment_review: true }),
+      ...(result.trialEndsAt && {
+        promotion: { trialEndsAt: result.trialEndsAt, monthlyCents: Number(session.metadata.monthlyCents) }
+      }),
       source: "checkout_session",
       session_id: session.id,
       payment_status: session.payment_status,
@@ -493,7 +640,8 @@ app.post("/verify-membership", async (req, res) => {
       try {
         const subscription = await stripe.subscriptions.retrieve(vendor.stripeSubscriptionId);
         if (uidFromStripeObject(subscription) && uidFromStripeObject(subscription) !== decoded.uid) throw new Error("Membership account mismatch.");
-        await applySubscriptionUpdate(subscription, decoded.uid);
+        const applied = await applySubscriptionUpdate(subscription, decoded.uid);
+        if (applied === false) return res.json({ access: false, status: "payment_review" });
         if (membershipPlanFromSubscription(subscription) && subscriptionGrantsAccess(subscription.status)) return res.json({ access: true, source: "subscription", status: subscription.status });
       } catch (retrieveError) {
         if (retrieveError.code !== "resource_missing") throw retrieveError;
@@ -501,8 +649,8 @@ app.post("/verify-membership", async (req, res) => {
     }
     const liveSub = await findLiveSubscription(stripe, { customerId: vendor.stripeCustomerId || "", email, uid: decoded.uid });
     if (liveSub) {
-      await applySubscriptionUpdate(liveSub, decoded.uid);
-      return res.json({ access: subscriptionGrantsAccess(liveSub.status), source: "subscription", status: liveSub.status });
+      const applied = await applySubscriptionUpdate(liveSub, decoded.uid);
+      return res.json({ access: applied !== false && subscriptionGrantsAccess(liveSub.status), source: "subscription", status: liveSub.status });
     }
     res.json({ access: false, source: "none", status: vendor.stripeSubscriptionStatus || vendor.paymentStatus || "unpaid" });
   } catch (error) {
@@ -611,8 +759,15 @@ async function handleStripeEvent(event) {
       const invoice = event.data.object;
       const subscriptionId = invoiceSubscriptionId(invoice);
       if (!subscriptionId) return;
-      const subscription = await getStripe().subscriptions.retrieve(subscriptionId);
-      await applySubscriptionUpdate(subscription);
+      const stripe = getStripe();
+      const subscription = await stripe.subscriptions.retrieve(subscriptionId);
+      if (subscription.metadata?.promotion === promotion.CODE && invoice.billing_reason === "subscription_create") {
+        const sessions = await stripe.checkout.sessions.list({ subscription: subscriptionId, limit: 2 });
+        if (sessions.data.length !== 1) throw new Error("December registration checkout needs reconciliation.");
+        await applyGrantFromSession(sessions.data[0], uidFromStripeObject(subscription));
+      } else {
+        await applySubscriptionUpdate(subscription);
+      }
       return;
     }
     case "customer.subscription.updated":
@@ -675,6 +830,7 @@ async function processStripeWebhook(req, res) {
 app.post("/stripe-webhook", (req, res) => processStripeWebhook(req, res));
 
 exports.api = onRequest({
+  timeoutSeconds: 60,
   secrets: [stripeSecret, stripeWebhookSecret, foundingInviteKey, resendApiKey, constantContactClientSecret, constantContactRefreshToken, constantContactVendorListId, constantContactCoupleListId]
 }, app);
 
