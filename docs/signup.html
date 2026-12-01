@@ -96,6 +96,7 @@
         </div>
         <p class="tier-currency-note" id="currencyNote" style="display:none;"></p>
       </div>
+      <p id="decemberOffer" hidden>December special for new vendors. Pay A$50 to register and get two months of membership free. Enter DECEMBER2026 at the next step.</p>
       <form id="signupForm" class="signup-form" novalidate>
         <div class="form-row vendor-only">
           <div class="form-field"><input type="text" id="businessName" placeholder=" " autocomplete="organization"><label for="businessName">Business Name</label></div>
@@ -153,6 +154,15 @@
   window.__OWDH_SIGNUP_BUILD = BUILD;
 
   const byId = (id) => document.getElementById(id);
+  let decemberOfferActive = false;
+  const hasFoundingInvite = new URLSearchParams(window.location.search).has('invite');
+  const updateOffer = () => { byId('decemberOffer').hidden = !decemberOfferActive || state.role !== 'vendor'; };
+  if (!hasFoundingInvite) {
+    fetch('https://us-central1-ourweddingdayhub.cloudfunctions.net/api/december-promotion')
+      .then(res => res.ok ? res.json() : null)
+      .then(data => { decemberOfferActive = data?.active === true; updateOffer(); })
+      .catch(() => {});
+  }
   const message = (text) => { const el = byId('formMessage'); if (el) el.textContent = text || ''; };
 
   function setBusy(busy) {
@@ -166,6 +176,7 @@
   window.setRole = function (role) {
     if (role !== 'vendor' && role !== 'couple') return;
     state.role = role;
+    updateOffer();
 
     const vendorTab = byId('tabVendor');
     const coupleTab = byId('tabCouple');
@@ -358,6 +369,15 @@
           message('Account created. Check your inbox, verify your email, then return to this invitation link to activate your membership.');
           const resume = 'payment-required.html?invite=' + encodeURIComponent(inviteCode);
           window.setTimeout(() => { window.location.href = resume; }, 1200);
+          return;
+        }
+
+        // Keep the promo-code step reachable while the status request is slow or unavailable.
+        const now = Date.now();
+        const decemberWindow = now >= Date.parse('2026-12-01T00:00:00+11:00')
+          && now < Date.parse('2027-01-01T00:00:00+11:00');
+        if (decemberOfferActive || decemberWindow) {
+          window.location.href = 'payment-required.html';
           return;
         }
 

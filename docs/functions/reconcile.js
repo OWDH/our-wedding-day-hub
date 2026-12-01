@@ -3,6 +3,8 @@
 const { membershipPlanFromSubscription, subscriptionGrantsAccess, stripeObjectId,
   uidFromStripeObject, isComplimentaryVendor, grantMembershipPatch, invoiceSubscriptionId, PRICE_IDS } = require("./membership");
 
+const { CODE: DECEMBER_PROMOTION } = require("./december-promotion");
+
 const emailKey = value => String(value || "").trim().toLowerCase();
 
 // Pure planning step. An ambiguous match never becomes a write.
@@ -46,7 +48,10 @@ function planReconciliation(vendors, users, customers, subscriptions, sessions, 
       const duplicate = vendors.some(v => v.id !== vendor.id && (v.stripeSubscriptionId === sub.id
         || v.stripeCustomerId === stripeObjectId(sub.customer)))
         || sessions.some(s => stripeObjectId(s.subscription) === sub.id && uidFromStripeObject(s) && uidFromStripeObject(s) !== vendor.id);
-      if (!latestPaid) row.reason = "Membership exists, but a current successful payment is not verified; review invoices before marking paid.";
+      if (sub.metadata?.promotion === DECEMBER_PROMOTION) {
+        row.reason = "December promotion requires the signed Stripe event or authenticated checkout confirmation.";
+        if (vendor.stripeSubscriptionId === sub.id && vendor.paidSetupFee === true) matchedCustomers.add(stripeObjectId(sub.customer));
+      } else if (!latestPaid) row.reason = "Membership exists, but a current successful payment is not verified; review invoices before marking paid.";
       else if (duplicate) row.reason = "Stripe identifiers belong to another vendor; manual review required.";
       else {
         row.patch = grantMembershipPatch({ customerId: stripeObjectId(sub.customer), subscriptionId: sub.id,

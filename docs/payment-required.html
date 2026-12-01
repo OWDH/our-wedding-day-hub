@@ -38,6 +38,10 @@
     .tier-currency-note{font-family:var(--font-sans);font-size:.7rem;color:var(--ink-ghost);margin:-12px 0 24px;line-height:1.5;text-align:left}
     .tier-card.selected .tier-price{color:rgba(250,250,248,.6)}
 
+    .promo-field{text-align:left;margin-bottom:18px;font-size:.88rem}
+    .promo-field input{display:block;width:100%;margin-top:8px;padding:10px;font:inherit}
+    #promoSummary[open]{max-width:min(480px,90vw);padding:24px;background:var(--cream);color:var(--ink);border:1px solid var(--ink)}
+    #promoSummary p{margin:12px 0}
     .pr-btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:14px 30px;border:none;background:var(--ink);color:var(--cream);font-family:var(--font-sans);font-weight:700;font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;cursor:pointer;text-decoration:none;transition:background .2s;width:100%}
     .pr-btn:hover{background:var(--ink-mid)}
     .pr-btn.is-busy{pointer-events:none;opacity:.7}
@@ -72,8 +76,22 @@
   </div>
   <p class="tier-currency-note" id="currencyNote" style="display:none;"></p>
 
+  <div id="promoField" class="promo-field" hidden>
+    <label for="promoCode">Promotional code</label>
+    <input id="promoCode" type="text" autocapitalize="characters" spellcheck="false" maxlength="40" autocomplete="off">
+    <p id="promoDetails" hidden>New vendors can use DECEMBER2026 from 1 to 31 December. Pay A$50 upfront and get your first two months of membership free.</p>
+  </div>
+  <dialog id="promoSummary" aria-labelledby="promoSummaryTitle">
+    <h2 id="promoSummaryTitle">Review your December offer</h2>
+    <p id="promoAmounts"></p>
+    <p id="promoBilling"></p>
+    <p>Start checkout by 11:59 pm Sydney time on 31 December 2026 and pay before your Stripe checkout expires.</p>
+    <p>Your monthly subscription renews automatically. See the <a href="terms.html" target="_blank" rel="noopener">terms and cancellation policy</a>.</p>
+    <button type="button" class="pr-btn" id="promoProceed">Continue to Stripe</button>
+    <button type="button" class="pr-logout" id="promoBack">Go back</button>
+  </dialog>
   <a class="pr-btn" id="goToPaymentBtn" href="#" target="_top" rel="noopener">Continue to Payment &#8594;</a>
-  <p class="pr-status" id="prStatus">Choose a membership tier, then continue to secure payment.</p>
+  <p class="pr-status" id="prStatus" role="status">Choose a membership tier, then continue to secure payment.</p>
   <button type="button" class="pr-logout" id="resendVerificationBtn" hidden>Resend verification email</button>
   <button type="button" class="pr-logout" id="prLogoutLink">Log out</button>
 </main>
@@ -85,12 +103,50 @@
   let selectedTier = "edit";
   let vendorRecord = {};
   let checkoutInFlight = false;
+  const promoField = document.getElementById("promoField");
+  const promoCode = document.getElementById("promoCode");
+  const promoSummary = document.getElementById("promoSummary");
+  let reviewedCheckout;
+  document.getElementById("promoBack").onclick = () => promoSummary.close();
+  document.getElementById("promoProceed").onclick = () => {
+    if (!reviewedCheckout) return;
+    try { sessionStorage.setItem("owdh-december-code:" + currentUser.uid, promoCode.value.trim()); } catch (_) {}
+    goToUrl(reviewedCheckout);
+  };
+  promoSummary.addEventListener("close", () => { reviewedCheckout = null; setStatus(""); });
+
+  function reviewPromotion(checkout, card) {
+    const offer = checkout.promotion;
+    const aud = cents => new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD", currencyDisplay: "code" }).format(cents / 100);
+    const date = new Intl.DateTimeFormat("en-AU", { dateStyle: "long", timeZone: "Australia/Sydney" })
+      .format(new Date(offer.provisionalTrialEnd * 1000));
+    document.getElementById("promoAmounts").textContent =
+      (card?.querySelector(".tier-name")?.textContent || "Selected membership") + ". Registration fee and total payable today: "
+      + aud(offer.upfrontCents) + ". Subscription fee today: " + aud(0) + ".";
+    document.getElementById("promoBilling").textContent =
+      "First regular payment expected " + date + " at " + aud(offer.monthlyCents)
+      + " per month. The date is confirmed from your successful payment time in Sydney.";
+    reviewedCheckout = checkout.url;
+    promoSummary.showModal();
+  }
 
   // Live function still expects legacy plan names (classic/signature/elite/platinum).
   // Sending edit/spotlight/feature/icon returns "Invalid plan selected."
   const TIER_TO_PLAN = { edit: "classic", spotlight: "signature", feature: "elite", icon: "platinum" };
 
   const inviteToken = new URLSearchParams(window.location.search).get("invite") || "";
+  const now = Date.now();
+  const decemberWindow = now >= Date.parse("2026-12-01T00:00:00+11:00")
+    && now < Date.parse("2027-01-01T00:00:00+11:00");
+  if (!inviteToken) {
+    promoField.hidden = !decemberWindow;
+    callFunctionsApi("/december-promotion", { method: "GET" }).then(data => {
+      if (data.active === true) {
+        promoField.hidden = false;
+        document.getElementById("promoDetails").hidden = false;
+      }
+    }).catch(() => {});
+  }
   const returnPath = "payment-required.html" + (inviteToken ? "?invite=" + encodeURIComponent(inviteToken) : "");
   const LOGIN_RETURN = "login.html?next=" + encodeURIComponent(returnPath);
 
@@ -269,19 +325,30 @@
     try {
       const checkout = await callFunctionsApi("/create-checkout-session", {
         user: currentUser,
-        body: { plan: TIER_TO_PLAN[selectedTier] || selectedTier }
+        body: { plan: TIER_TO_PLAN[selectedTier] || selectedTier, ...(!promoField.hidden && { promotionCode: promoCode.value }) }
       });
       if (checkout && checkout.alreadyPaid) {
         window.location.href = "dashboard.html";
         return;
       }
       if (checkout && checkout.url) {
+        if (checkout.promotion) {
+          setBusy(false);
+          reviewPromotion(checkout, selectedCard);
+          return;
+        }
+        try { sessionStorage.removeItem("owdh-december-code:" + currentUser.uid); } catch (_) {}
         goToUrl(checkout.url);
         return;
       }
     } catch (err) {
       if (err && err.data && err.data.alreadyPaid) {
         window.location.href = "dashboard.html";
+        return;
+      }
+      if (err?.data?.promotionError) {
+        setBusy(false);
+        setStatus(err.message);
         return;
       }
       console.warn("Checkout session unavailable:", err);
@@ -306,6 +373,7 @@
       return;
     }
     currentUser = user;
+    try { promoCode.value = sessionStorage.getItem("owdh-december-code:" + user.uid) || ""; } catch (_) {}
     if (inviteToken) {
       await activateInvitation();
       return;
