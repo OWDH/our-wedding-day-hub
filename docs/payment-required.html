@@ -78,19 +78,20 @@
 
   <div id="promoField" class="promo-field" hidden>
     <label for="promoCode">Promotional code</label>
-    <input id="promoCode" type="text" autocapitalize="characters" spellcheck="false" maxlength="40">
-    <p>New vendors can use DECEMBER2026 from 1 to 31 December. Pay A$50 upfront and get your first two months of membership free.</p>
+    <input id="promoCode" type="text" autocapitalize="characters" spellcheck="false" maxlength="40" autocomplete="off">
+    <p id="promoDetails" hidden>New vendors can use DECEMBER2026 from 1 to 31 December. Pay A$50 upfront and get your first two months of membership free.</p>
   </div>
   <dialog id="promoSummary" aria-labelledby="promoSummaryTitle">
     <h2 id="promoSummaryTitle">Review your December offer</h2>
     <p id="promoAmounts"></p>
     <p id="promoBilling"></p>
+    <p>Complete payment by 11:59 pm Sydney time on 31 December 2026 to redeem the offer.</p>
     <p>Your monthly subscription renews automatically. See the <a href="terms.html" target="_blank" rel="noopener">terms and cancellation policy</a>.</p>
     <button type="button" class="pr-btn" id="promoProceed">Continue to Stripe</button>
     <button type="button" class="pr-logout" id="promoBack">Go back</button>
   </dialog>
   <a class="pr-btn" id="goToPaymentBtn" href="#" target="_top" rel="noopener">Continue to Payment &#8594;</a>
-  <p class="pr-status" id="prStatus">Choose a membership tier, then continue to secure payment.</p>
+  <p class="pr-status" id="prStatus" role="status">Choose a membership tier, then continue to secure payment.</p>
   <button type="button" class="pr-logout" id="resendVerificationBtn" hidden>Resend verification email</button>
   <button type="button" class="pr-logout" id="prLogoutLink">Log out</button>
 </main>
@@ -134,9 +135,16 @@
   const TIER_TO_PLAN = { edit: "classic", spotlight: "signature", feature: "elite", icon: "platinum" };
 
   const inviteToken = new URLSearchParams(window.location.search).get("invite") || "";
+  const now = Date.now();
+  const decemberWindow = now >= Date.parse("2026-12-01T00:00:00+11:00")
+    && now < Date.parse("2027-01-01T00:00:00+11:00");
   if (!inviteToken) {
+    promoField.hidden = !decemberWindow;
     callFunctionsApi("/december-promotion", { method: "GET" }).then(data => {
-      promoField.hidden = data.active !== true;
+      if (data.active === true) {
+        promoField.hidden = false;
+        document.getElementById("promoDetails").hidden = false;
+      }
     }).catch(() => {});
   }
   const returnPath = "payment-required.html" + (inviteToken ? "?invite=" + encodeURIComponent(inviteToken) : "");
@@ -340,7 +348,7 @@
       }
       if (err?.data?.promotionError) {
         setBusy(false);
-        setStatus(err.message + (promoCode.value ? " To continue at standard pricing, clear the code, review the selected tier price above, and select Continue to Payment." : ""));
+        setStatus(err.message);
         return;
       }
       console.warn("Checkout session unavailable:", err);

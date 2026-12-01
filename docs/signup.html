@@ -372,7 +372,11 @@
           return;
         }
 
-        if (decemberOfferActive) {
+        // Keep the promo-code step reachable while the status request is slow or unavailable.
+        const now = Date.now();
+        const decemberWindow = now >= Date.parse('2026-12-01T00:00:00+11:00')
+          && now < Date.parse('2027-01-01T00:00:00+11:00');
+        if (decemberOfferActive || decemberWindow) {
           window.location.href = 'payment-required.html';
           return;
         }

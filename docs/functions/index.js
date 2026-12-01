@@ -555,7 +555,7 @@ app.post("/create-checkout-session", async (req, res) => {
         expires_at: reservation.timing.expiresAt,
         payment_method_types: ["card"],
         adaptive_pricing: { enabled: false },
-        custom_text: { submit: { message: "Pay A$50 today. The monthly subscription renews automatically after two calendar months from your successful registration payment. Your exact first billing date is based on the Sydney payment time." } }
+        custom_text: { submit: { message: "Pay A$50 today. Complete payment by 11:59 pm Sydney time on 31 December 2026 to redeem the offer. Regular monthly billing starts automatically two calendar months after your successful registration payment." } }
       } : { allow_promotion_codes: true })
     }, { idempotencyKey });
     await vendorRef.set({
