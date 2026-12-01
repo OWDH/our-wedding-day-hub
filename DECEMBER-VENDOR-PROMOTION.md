@@ -1,6 +1,6 @@
 # December 2026 vendor promotion
 
-**Launch status as of 30 November 2026:** blocked pending Stripe sandbox and isolated Firebase QA, business-rule approval and production authorisation. The implementation ships with redemption disabled by default.
+**Launch status as of 1 December 2026:** Stripe sandbox billing and automated regression checks passed. Integrated Stripe Checkout and Firebase activation, live preflight and launch approval remain pending. Production redemption remains disabled.
 
 ## Verified production baseline
 
@@ -9,12 +9,14 @@
 - Firebase Functions create Stripe Checkout Sessions in subscription mode. Checkout uses the existing one-off setup Price and one recurring Price. Firebase holds the Stripe credential in Secret Manager.
 - Account-specific Stripe dashboard configuration, GST, production webhook subscriptions, backups and live prices still need verification. The signup and repository values below agree.
 
-| Vendor tier | Published monthly AUD | Target upfront | Local request test | Stripe payment and renewal test |
-| --- | ---: | ---: | --- | --- |
-| Edit | 14.75 | 50.00 | Pass | Blocked |
-| Spotlight | 15.95 | 50.00 | Pass | Blocked |
-| Feature | 17.25 | 50.00 | Pass | Blocked |
-| Icon | 19.95 | 50.00 | Pass | Blocked |
+| Vendor tier | Stripe sandbox registration date (Sydney) | Paid upfront (AUD) | First regular billing date (Sydney) | First recurring invoice paid (AUD) |
+| --- | --- | ---: | --- | ---: |
+| Edit | 1 December 2026 | 50.00 | 1 February 2027 | 14.75 |
+| Spotlight | 29 December 2026 | 50.00 | 28 February 2027 | 15.95 |
+| Feature | 30 December 2026 | 50.00 | 28 February 2027 | 17.25 |
+| Icon | 31 December 2026 | 50.00 | 28 February 2027 | 19.95 |
+
+The Stripe Test Clock runs used synthetic customers, matching AUD prices and test card payment methods. Each trial had no additional invoice before it ended, and each first regular invoice contained one line. These trials verified Stripe billing independently of the website. The updated draft passed 115 function tests and nine Firestore emulator tests. GitHub membership regression checks also passed.
 
 ## Implementation
 
