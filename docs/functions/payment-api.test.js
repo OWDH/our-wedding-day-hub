@@ -353,6 +353,7 @@ test("valid promotional checkout uses the existing one-off and recurring prices 
     assert.equal(params.line_items[0].price, membership.PRICE_IDS.setup);
     assert.equal(params.line_items[1].price, membership.PRICE_IDS[plan]);
     assert.equal(params.allow_promotion_codes, undefined);
+    assert.equal(params.metadata.promotionStartedAt, String(decemberStart / 1000));
     assert.equal(params.subscription_data.trial_end, december.checkoutTiming(decemberStart / 1000).trialEndsAt);
   }
 });
@@ -371,7 +372,7 @@ test("invalid, disabled and out-of-window promo requests stop before Stripe", as
   }
 });
 
-function decemberPaymentFixture(paidAt) {
+function decemberPaymentFixture(paidAt, startedAt = Math.min(paidAt, januaryStart - 60 * 60_000)) {
   const subscription = {
     id: "sub_december", customer: "cus_december", status: "trialing",
     metadata: { promotion: december.CODE, firebaseUid: "mandi" }, trial_end: december.trialEnd(Math.min(paidAt, januaryStart - 1000) / 1000) + 600,
@@ -381,7 +382,8 @@ function decemberPaymentFixture(paidAt) {
     id: "cs_december", subscription: subscription.id, invoice: "in_december",
     currency: "aud", customer: subscription.customer, amount_total: 5000, mode: "subscription",
     client_reference_id: "mandi", status: "complete", payment_status: "paid",
-    metadata: { promotion: december.CODE, plan: "edit", monthlyCents: "1475" }
+    expires_at: december.checkoutTiming(startedAt / 1000).expiresAt,
+    metadata: { promotion: december.CODE, plan: "edit", monthlyCents: "1475", promotionStartedAt: String(startedAt / 1000) }
   };
   const writes = [];
   const updates = [];
@@ -419,6 +421,17 @@ test("a late Stripe payment is held for review without granting access or schedu
   assert.equal(result.body.access, false);
   assert.equal(updates[0].cancel_at_period_end, true);
   assert.equal(writes.length, 0);
+});
+
+test("a checkout started in December can be paid after midnight before it expires", async () => {
+  const paidAt = januaryStart + 60_000;
+  const { api, updates, writes } = decemberPaymentFixture(paidAt, januaryStart - 60_000);
+  const result = await invoke(api["/confirm-checkout"], true, { sessionId: "cs_december" });
+  assert.equal(result.body.verified, true);
+  assert.equal(result.body.access, true);
+  assert.equal(result.body.promotion.trialEndsAt, Date.parse("2027-03-01T00:01:00+11:00") / 1000);
+  assert.equal(updates[0].trial_end, result.body.promotion.trialEndsAt);
+  assert.equal(writes.length, 1);
 });
 
 test("an unconfirmed Checkout Session creation retries with the same Stripe options", async () => {

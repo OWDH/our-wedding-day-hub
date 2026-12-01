@@ -5,6 +5,8 @@ const { isComplimentaryVendor, membershipPlanFromSubscription, stripeObjectId, i
 const PROMOTION_CODE = "DECEMBER2026";
 const START_MS = Date.parse("2026-12-01T00:00:00+11:00");
 const END_MS = Date.parse("2027-01-01T00:00:00+11:00");
+const CHECKOUT_MIN_LIFETIME_SECONDS = 31 * 60;
+const FINAL_PAYMENT_MS = END_MS + CHECKOUT_MIN_LIFETIME_SECONDS * 1000;
 const REGISTRATION_FEE_CENTS = 5000;
 const formatter = new Intl.DateTimeFormat("en-AU", {
   timeZone: "Australia/Sydney",
@@ -24,8 +26,8 @@ function promotionCodeStatus(input, nowMs) {
 }
 
 function firstRegularBillingMs(paidAtMs) {
-  if (!isWithinPromotion(paidAtMs)) {
-    throw new RangeError("Payment timestamp is outside the December promotion window.");
+  if (!Number.isFinite(paidAtMs) || paidAtMs < START_MS || paidAtMs >= FINAL_PAYMENT_MS) {
+    throw new RangeError("Payment timestamp is outside the December checkout window.");
   }
 
   const date = Object.fromEntries(formatter.formatToParts(paidAtMs)
@@ -35,7 +37,7 @@ function firstRegularBillingMs(paidAtMs) {
   const lastDay = new Date(Date.UTC(date.year, targetMonth + 1, 0)).getUTCDate();
   const targetDay = Math.min(date.day, lastDay);
 
-  // Both December and February are on AEDT. Retain the local time of day.
+  // The eligible dates and their February/March billing dates all fall in AEDT.
   const timeOfDayMs = (paidAtMs + AEDT_OFFSET_MS) % DAY_MS;
   return Date.UTC(date.year, targetMonth, targetDay) - AEDT_OFFSET_MS + timeOfDayMs;
 }
@@ -65,9 +67,17 @@ function trialEnd(paidAt) {
 function checkoutTiming(now) {
   // Allow 60 seconds of API latency above Stripe's minimum 30-minute lifetime.
   const END = END_MS / 1000;
-  const expiresAt = Math.max(now + 31 * 60, Math.min(now + 45 * 60, END));
-  const lastEligiblePayment = Math.min(expiresAt, END - 1);
-  return { expiresAt, trialEndsAt: trialEnd(lastEligiblePayment) };
+  const expiresAt = Math.max(now + CHECKOUT_MIN_LIFETIME_SECONDS, Math.min(now + 45 * 60, END));
+  return { expiresAt, trialEndsAt: trialEnd(expiresAt - 1) };
+}
+
+function acceptsPayment(session, paidAt) {
+  const startedAt = Number(session.metadata?.promotionStartedAt);
+  return Number.isSafeInteger(startedAt) && inWindow(startedAt)
+    && Number.isSafeInteger(paidAt) && paidAt >= startedAt
+    && Number.isSafeInteger(session.expires_at)
+    && session.expires_at === checkoutTiming(startedAt).expiresAt
+    && paidAt < session.expires_at;
 }
 
 async function eligibleCustomer(stripe, vendor, uid, email) {
@@ -116,6 +126,6 @@ async function paidRegistration(stripe, session, subscription) {
 
 module.exports = {
   CODE: PROMOTION_CODE, FEE: REGISTRATION_FEE_CENTS, START_MS, END_MS, REGISTRATION_FEE_CENTS,
-  promotionCodeStatus, firstRegularBillingMs, inWindow, validateCode, trialEnd, checkoutTiming,
+  promotionCodeStatus, firstRegularBillingMs, inWindow, validateCode, trialEnd, checkoutTiming, acceptsPayment,
   eligibleCustomer, paidRegistration, promotionError
 };

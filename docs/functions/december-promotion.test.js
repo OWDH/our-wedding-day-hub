@@ -53,8 +53,12 @@ test("uses the Sydney date across the UTC date boundary", () => {
   assert.equal(firstRegularBillingMs(START_MS), Date.parse("2027-02-01T00:00:00+11:00"));
 });
 
-test("refuses to derive an entitlement from an out-of-window or invalid timestamp", () => {
-  for (const instant of [START_MS - 1, END_MS, END_MS + 1, NaN, "2026-12-12"]) {
+test("maps an eligible after-midnight payment to 1 March in Sydney", () => {
+  assert.equal(firstRegularBillingMs(END_MS + 60_000), Date.parse("2027-03-01T00:01:00+11:00"));
+});
+
+test("refuses to calculate a billing date outside the maximum checkout window", () => {
+  for (const instant of [START_MS - 1, END_MS + 31 * 60_000, NaN, "2026-12-12"]) {
     assert.throws(() => firstRegularBillingMs(instant), RangeError);
   }
 });

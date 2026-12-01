@@ -329,7 +329,7 @@ async function applyDecemberRegistration(uid, session, subscription) {
   if (existing?.subscriptionId && existing.subscriptionId !== subscription.id) {
     throw new Error("Vendor already has a December redemption.");
   }
-  if (!promotion.inWindow(paidAt)) {
+  if (!promotion.acceptsPayment(session, paidAt)) {
     await ref.set({ status: "late_payment_review", sessionId: session.id, subscriptionId: subscription.id, paidAt }, { merge: true });
     if (subscription.status === "trialing" && !subscription.cancel_at_period_end) {
       await stripe.subscriptions.update(subscription.id, { cancel_at_period_end: true }, {
@@ -539,6 +539,7 @@ app.post("/create-checkout-session", async (req, res) => {
     const subscriptionMetadata = { firebaseUid: uid, plan };
     if (usePromotion) {
       metadata.promotion = subscriptionMetadata.promotion = promotion.CODE;
+      metadata.promotionStartedAt = String(reservation.createdAt);
       metadata.trialEndsAt = String(reservation.timing.trialEndsAt);
       metadata.monthlyCents = String(recurringPrice.unit_amount);
     }
@@ -555,7 +556,7 @@ app.post("/create-checkout-session", async (req, res) => {
         expires_at: reservation.timing.expiresAt,
         payment_method_types: ["card"],
         adaptive_pricing: { enabled: false },
-        custom_text: { submit: { message: "Pay A$50 today. Complete payment by 11:59 pm Sydney time on 31 December 2026 to redeem the offer. Regular monthly billing starts automatically two calendar months after your successful registration payment." } }
+        custom_text: { submit: { message: "Pay A$50 today. This offer applies to eligible checkouts started in December and paid before the checkout expires. Regular monthly billing starts automatically two calendar months after your successful registration payment." } }
       } : { allow_promotion_codes: true })
     }, { idempotencyKey });
     await vendorRef.set({
