@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Vendor Dashboard | Our Wedding Day Hub</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=20261201-mobile">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -280,7 +280,13 @@
     .testimonial-manage-meta{font-family:var(--font-sans);font-size:.65rem;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-ghost);display:flex;align-items:center;justify-content:space-between;gap:10px}
     .testimonial-delete-btn{border:.5px solid var(--ink-rule);background:none;color:var(--ink-muted);font-family:var(--font-sans);font-size:.6rem;letter-spacing:.08em;text-transform:uppercase;padding:3px 10px;cursor:pointer;transition:all .15s}
     .testimonial-delete-btn:hover{border-color:#cc5555;color:#cc5555;background:rgba(200,80,80,.04)}
-  </style>
+    .dash-drawer:not(.open) { visibility: hidden; }
+    .dash-drawer { overscroll-behavior: contain; }
+    .dash-drawer-close { flex: 0 0 44px; width: 44px; height: 44px; }
+    @media (max-width: 980px) and (pointer: coarse), (max-width: 700px) {
+      .dash-drawer #locationSearchInput { font-size: 16px !important; }
+    }
+    </style>
 </head>
 <body>
 
@@ -328,13 +334,13 @@
 })();
 </script>
 
-<header class="site-topbar">
+<header class="site-topbar" data-responsive-nav>
   <a href="index.html" class="site-topbar-logo-wrap" aria-label="Go to homepage">
     <img src="images/logo1.png" alt="Our Wedding Day Hub" class="site-topbar-logo">
   </a>
   <div class="site-topbar-title"><h1>Our Wedding Day Hub</h1></div>
-  <nav class="site-topbar-actions">
-    <div class="nav-links">
+  <nav class="site-topbar-actions" aria-label="Main navigation">
+    <div class="nav-links" id="siteNavLinks">
       <a href="categories.html" class="site-topbar-link">Categories</a>
       <a href="shop.html" class="site-topbar-link">Boutique</a>
       <a href="journal.html" class="site-topbar-link">The Journal</a>
@@ -347,7 +353,7 @@
     </div>
     <a href="login.html" id="loginLink" class="site-topbar-link" style="display:none;">Log In</a>
     <a href="signup.html" id="joinLink" class="site-topbar-btn" style="display:none;">Join</a>
-    <button class="mobile-menu-btn" onclick="toggleMenu()">&#9776;</button>
+    <button class="mobile-menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="siteNavLinks">&#9776;</button>
   </nav>
 </header>
 
@@ -432,7 +438,7 @@
 
   <!-- Status drawer -->
   <div class="dash-drawer" id="drawer-status">
-    <div class="dash-drawer-header"><h2 class="dash-drawer-title">Status &amp; Visibility</h2><button class="dash-drawer-close" onclick="closePanel()">&#10005;</button></div>
+    <div class="dash-drawer-header"><h2 class="dash-drawer-title">Status &amp; Visibility</h2><button class="dash-drawer-close" type="button" aria-label="Close panel" onclick="closePanel()">&#10005;</button></div>
     <div class="dash-drawer-body">
       <div class="status-wrap" style="margin-bottom:16px;"><span class="status-pill" id="accountStatusText">Account status: loading...</span><span class="status-pill" id="subscriptionStatusText">Plan access: loading...</span><span class="status-pill" id="viewsStatusText">Profile views: 0</span></div>
       <div class="inline-toggle"><input type="checkbox" id="profileLive"><label for="profileLive">Make my profile live on the hub</label></div>
@@ -443,7 +449,7 @@
 
   <!-- Business Details drawer -->
   <div class="dash-drawer" id="drawer-business">
-    <div class="dash-drawer-header"><h2 class="dash-drawer-title">Business Details</h2><button class="dash-drawer-close" onclick="closePanel()">&#10005;</button></div>
+    <div class="dash-drawer-header"><h2 class="dash-drawer-title">Business Details</h2><button class="dash-drawer-close" type="button" aria-label="Close panel" onclick="closePanel()">&#10005;</button></div>
     <div class="dash-drawer-body">
       <div class="dashboard-grid-2"><div class="dashboard-field"><label for="businessName">Business Name</label><input type="text" id="businessName"></div><div class="dashboard-field"><label for="email">Business Email</label><input type="email" id="email"></div></div>
       <div class="dashboard-grid-3" style="margin-top:14px;"><div class="dashboard-field"><label for="phone">Phone</label><input type="text" id="phone"></div><div class="dashboard-field"><label for="priceGuide">Price Guide</label><input type="text" id="priceGuide" placeholder="From $2,500"></div><div class="dashboard-field"><label for="website">Website</label><input type="text" id="website" placeholder="https://yourwebsite.com"></div></div>
@@ -460,7 +466,7 @@
 
   <!-- Booking drawer — with showCalendar toggle -->
   <div class="dash-drawer" id="drawer-booking">
-    <div class="dash-drawer-header"><h2 class="dash-drawer-title">Booking &amp; Availability</h2><button class="dash-drawer-close" onclick="closePanel()">&#10005;</button></div>
+    <div class="dash-drawer-header"><h2 class="dash-drawer-title">Booking &amp; Availability</h2><button class="dash-drawer-close" type="button" aria-label="Close panel" onclick="closePanel()">&#10005;</button></div>
     <div class="dash-drawer-body">
       <div class="booking-layout">
         <div class="booking-subcard">
@@ -501,7 +507,7 @@
 
   <!-- Profile Picture drawer -->
   <div class="dash-drawer" id="drawer-assets">
-    <div class="dash-drawer-header"><h2 class="dash-drawer-title">Profile Picture &amp; Logo</h2><button class="dash-drawer-close" onclick="closePanel()">&#10005;</button></div>
+    <div class="dash-drawer-header"><h2 class="dash-drawer-title">Profile Picture &amp; Logo</h2><button class="dash-drawer-close" type="button" aria-label="Close panel" onclick="closePanel()">&#10005;</button></div>
     <div class="dash-drawer-body">
       <div class="brand-assets-grid"><div class="asset-box"><div class="asset-preview-circle"><div class="asset-empty" id="profileImageEmpty">No profile image yet</div><img id="profileImagePreview" style="display:none;" alt="Profile image preview"></div><input type="file" id="profileImageFile" class="pretty-upload-input" accept="image/*"><label for="profileImageFile" class="pretty-upload-label">Upload Profile Picture</label><div id="profileImageFileName" class="selected-file-note"></div></div><div class="asset-box"><div class="asset-preview-square"><div class="asset-empty" id="logoEmpty">No logo yet</div><img id="logoPreview" style="display:none;" alt="Logo preview"></div><input type="file" id="logoFile" class="pretty-upload-input" accept="image/*"><label for="logoFile" class="pretty-upload-label">Upload Logo</label><div id="logoFileName" class="selected-file-note"></div></div></div>
       <div class="panel-save-row"><button type="button" class="pretty-button" onclick="saveVendorProfile(this)">Save Changes</button><span class="panel-save-msg" id="msg-assets"></span></div>
@@ -510,7 +516,7 @@
 
   <!-- Media Gallery drawer — improved reorder UX -->
   <div class="dash-drawer" id="drawer-media">
-    <div class="dash-drawer-header"><h2 class="dash-drawer-title">Media Gallery</h2><button class="dash-drawer-close" onclick="closePanel()">&#10005;</button></div>
+    <div class="dash-drawer-header"><h2 class="dash-drawer-title">Media Gallery</h2><button class="dash-drawer-close" type="button" aria-label="Close panel" onclick="closePanel()">&#10005;</button></div>
     <div class="dash-drawer-body">
       <div class="media-gallery-hint">&#9432; The first photo becomes your cover photo and hero banner. Use the arrow buttons or drag to reorder. Changes are saved when you click Save Changes.</div>
       <div class="media-uploader-grid"><div class="upload-box"><h3>Upload Photos</h3><input type="file" id="galleryImageFiles" class="pretty-upload-input" accept="image/*" multiple><label for="galleryImageFiles" class="pretty-upload-label">Choose Photos</label><div id="galleryImageFileName" class="selected-file-note"></div></div><div class="upload-box"><h3>Upload Videos</h3><input type="file" id="galleryVideoFiles" class="pretty-upload-input" accept="video/*" multiple><label for="galleryVideoFiles" class="pretty-upload-label">Choose Videos</label><div id="galleryVideoFileName" class="selected-file-note"></div></div></div>
@@ -522,19 +528,19 @@
 
   <!-- Style Tags drawer -->
   <div class="dash-drawer" id="drawer-styles">
-    <div class="dash-drawer-header"><h2 class="dash-drawer-title">Style Tags</h2><button class="dash-drawer-close" onclick="closePanel()">&#10005;</button></div>
+    <div class="dash-drawer-header"><h2 class="dash-drawer-title">Style Tags</h2><button class="dash-drawer-close" type="button" aria-label="Close panel" onclick="closePanel()">&#10005;</button></div>
     <div class="dash-drawer-body"><p class="dashboard-help" style="margin-bottom:16px;">Help couples find your vibe — choose words that describe your aesthetic.</p><div id="styleTagOptions" class="mini-pill-grid"></div><div class="panel-save-row"><button type="button" class="pretty-button" onclick="saveVendorProfile(this)">Save Changes</button><span class="panel-save-msg" id="msg-styles"></span></div></div>
   </div>
 
   <!-- Categories drawer -->
   <div class="dash-drawer" id="drawer-categories">
-    <div class="dash-drawer-header"><h2 class="dash-drawer-title">Categories</h2><button class="dash-drawer-close" onclick="closePanel()">&#10005;</button></div>
+    <div class="dash-drawer-header"><h2 class="dash-drawer-title">Categories</h2><button class="dash-drawer-close" type="button" aria-label="Close panel" onclick="closePanel()">&#10005;</button></div>
     <div class="dash-drawer-body"><p class="dashboard-help" style="margin-bottom:16px;">Tell couples exactly what you offer — this is how they find you when browsing.</p><div id="categoryOptions" class="dropdown-content-form"></div><div class="panel-save-row"><button type="button" class="pretty-button" onclick="saveVendorProfile(this)">Save Changes</button><span class="panel-save-msg" id="msg-categories"></span></div></div>
   </div>
 
   <!-- Locations drawer -->
   <div class="dash-drawer" id="drawer-locations">
-    <div class="dash-drawer-header"><h2 class="dash-drawer-title">Service Locations</h2><button class="dash-drawer-close" onclick="closePanel()">&#10005;</button></div>
+    <div class="dash-drawer-header"><h2 class="dash-drawer-title">Service Locations</h2><button class="dash-drawer-close" type="button" aria-label="Close panel" onclick="closePanel()">&#10005;</button></div>
     <div class="dash-drawer-body">
       <p class="dashboard-help" style="margin-bottom:16px;">Search any city, region, state or country and add it.</p>
       <div style="position:relative;"><input type="text" id="locationSearchInput" placeholder="e.g. Brisbane, Tuscany, New Zealand&#8230;" autocomplete="off" style="width:100%;border:none;border-bottom:1px solid var(--ink-rule);background:transparent;padding:12px 0;font-family:var(--font-sans);font-size:.9rem;color:var(--ink);outline:none;transition:border-color .2s;" onfocus="this.style.borderColor='var(--gold)'" onblur="this.style.borderColor='var(--ink-rule)'"><div id="locationDropdown" style="display:none;position:absolute;top:100%;left:0;right:0;background:var(--cream);border:.5px solid var(--ink-rule);border-top:none;z-index:200;max-height:240px;overflow-y:auto;box-shadow:0 8px 24px rgba(26,26,22,0.1);"></div></div>
@@ -547,7 +553,7 @@
 
   <!-- Boutique drawer -->
   <div class="dash-drawer" id="drawer-boutique">
-    <div class="dash-drawer-header"><h2 class="dash-drawer-title">Sell Products &amp; Gift Cards</h2><button class="dash-drawer-close" onclick="closePanel()">&#10005;</button></div>
+    <div class="dash-drawer-header"><h2 class="dash-drawer-title">Sell Products &amp; Gift Cards</h2><button class="dash-drawer-close" type="button" aria-label="Close panel" onclick="closePanel()">&#10005;</button></div>
     <div class="dash-drawer-body">
       <div class="calendar-tip-box" style="margin-bottom:16px;"><strong>What can you list?</strong><br><br>Gift cards, vouchers, special offers, jewellery, favours, keepsakes, bridal accessories, cake boxes, wellness experiences and wedding-related products.<br><br>Couples and guests can browse these through the <strong>Boutique</strong> link at the top of the website.</div>
       <div id="boutiqueAccessAllowed" style="display:none;">
@@ -577,7 +583,7 @@
 
   <!-- Testimonials drawer -->
   <div class="dash-drawer" id="drawer-testimonials">
-    <div class="dash-drawer-header"><h2 class="dash-drawer-title">Testimonials</h2><button class="dash-drawer-close" onclick="closePanel()">&#10005;</button></div>
+    <div class="dash-drawer-header"><h2 class="dash-drawer-title">Testimonials</h2><button class="dash-drawer-close" type="button" aria-label="Close panel" onclick="closePanel()">&#10005;</button></div>
     <div class="dash-drawer-body">
       <p class="dashboard-help" style="margin-bottom:18px;">Add kind words from your couples. These appear on your public profile.</p>
       <div id="testimonialsList" style="margin-bottom:18px;"></div>
@@ -596,7 +602,7 @@
 
   <!-- Account Settings drawer -->
   <div class="dash-drawer" id="drawer-account">
-    <div class="dash-drawer-header"><h2 class="dash-drawer-title">Account Settings</h2><button class="dash-drawer-close" onclick="closePanel()">&#10005;</button></div>
+    <div class="dash-drawer-header"><h2 class="dash-drawer-title">Account Settings</h2><button class="dash-drawer-close" type="button" aria-label="Close panel" onclick="closePanel()">&#10005;</button></div>
     <div class="dash-drawer-body">
       <div class="dashboard-grid-2"><div class="dashboard-field"><label for="accountName">Your Name</label><input type="text" id="accountName" placeholder="Your name"></div><div class="dashboard-field"><label for="accountEmail">Login Email</label><input type="email" id="accountEmail" placeholder="you@example.com"></div></div>
       <div class="dashboard-field" style="margin-top:14px;"><label for="accountPassword">New Password</label><input type="password" id="accountPassword" placeholder="Leave blank if not changing"></div>
@@ -659,7 +665,6 @@
     else el.className = "dash-card-badge dash-badge-todo";
     el.textContent = label;
   };
-  function toggleMenu() { document.querySelector(".nav-links").classList.toggle("active"); }
 </script>
 
 <script type="module">
@@ -1383,7 +1388,7 @@ currentGalleryVideos = Array.isArray(vd.videos) && vd.videos.length
   });
 </script>
 
-<script type="module" src="nav.js"></script>
+<script type="module" src="nav.js?v=20261201-mobile"></script>
 
 <script>
 (function() {

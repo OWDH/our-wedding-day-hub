@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Vendor Profile | Our Wedding Day Hub</title>
-  <link rel="stylesheet" href="style.css"/>
+  <link rel="stylesheet" href="style.css?v=20261201-mobile"/>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -262,6 +262,15 @@
       .booking-frame{min-height:520px}
     }
     @media(min-width:701px){.mobile-menu-btn{display:none}}
+
+    .msg-modal {
+      max-height: calc(100vh - 40px);
+      max-height: calc(100dvh - 40px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    .msg-modal-close { min-width: 44px; min-height: 44px; }
+    .msg-modal-title { padding-inline-end: 44px; }
   </style>
 </head>
 <body>
@@ -943,7 +952,7 @@ document.getElementById("testiPublicSubmitBtn").addEventListener("click", async 
 });
 </script>
 
-<script type="module" src="nav.js"></script>
+<script type="module" src="nav.js?v=20261201-mobile"></script>
 <script>function toggleMenu(){document.querySelector(".nav-links").classList.toggle("active");}</script>
 </body>
 </html>

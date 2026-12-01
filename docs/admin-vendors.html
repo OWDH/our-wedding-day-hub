@@ -194,6 +194,19 @@
       .editor-tabs { padding: 14px 16px 0; overflow-x: auto; }
       .tab-panel { padding: 18px 16px 24px; }
     }
+
+    @media (max-width: 860px) {
+      .admin-shell { grid-template-columns: minmax(0, 1fr); }
+      .editor-pane :is(input:not([type="checkbox"]), select, textarea), .vendor-pane :is(input, select) {
+        font-size: 16px;
+        min-width: 0;
+        max-width: 100%;
+      }
+      .editor-tabs > button { min-height: 44px; }
+    }
+    @media (max-width: 420px) {
+      .stats-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
   </style>
 </head>
 <body>

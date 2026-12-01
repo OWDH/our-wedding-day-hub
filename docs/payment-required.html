@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="referrer" content="no-referrer">
   <title>Complete Your Membership | Our Wedding Day Hub</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=20261201-mobile">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -28,6 +28,7 @@
     .tier-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:28px}
     .tier-grid[hidden]{display:none}
     .tier-card{border:.5px solid var(--ink-rule);background:var(--cream);padding:18px 16px 16px;cursor:pointer;transition:all .18s ease;text-align:left}
+    .tier-name,.tier-price{display:block}
     .tier-card:hover{border-color:var(--ink-muted);background:var(--cream-warm)}
     .tier-card.selected{border-color:var(--ink);background:var(--ink)}
     .tier-card.selected .tier-name,.tier-card.selected .tier-price{color:var(--cream)}
@@ -40,7 +41,6 @@
 
     .promo-field{text-align:left;margin-bottom:18px;font-size:.88rem}
     .promo-field input{display:block;width:100%;margin-top:8px;padding:10px;font:inherit}
-    #promoSummary[open]{max-width:min(480px,90vw);padding:24px;background:var(--cream);color:var(--ink);border:1px solid var(--ink)}
     #promoSummary p{margin:12px 0}
     .pr-btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:14px 30px;border:none;background:var(--ink);color:var(--cream);font-family:var(--font-sans);font-weight:700;font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;cursor:pointer;text-decoration:none;transition:background .2s;width:100%}
     .pr-btn:hover{background:var(--ink-mid)}
@@ -50,6 +50,31 @@
     .pr-logout:hover{color:var(--ink)}
 
     @media(max-width:600px){.tier-grid{grid-template-columns:1fr}}
+
+    #promoSummary[open] {
+      width: min(480px, calc(100% - 28px));
+      background: var(--cream);
+      color: var(--ink);
+      border: 1px solid var(--ink);
+      max-height: calc(100vh - 28px);
+      max-height: calc(100dvh - 28px);
+      margin: auto;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding: clamp(16px, 4vw, 24px);
+    }
+    #promoSummary::backdrop { background: rgba(26, 26, 22, .6); }
+    #promoDetails { margin-top: 8px; line-height: 1.6; }
+    .pr-logout { min-height: 44px; }
+    @media (max-width: 600px) {
+      .site-topbar { padding-inline: 12px; gap: 10px; min-height: 56px; text-align: left; }
+      .site-topbar > a { flex: 0 0 44px; }
+      .site-topbar-title { min-width: 0; }
+      .site-topbar-btn { flex-shrink: 0; min-height: 44px; padding-inline: 8px; }
+      .pr-wrap { padding: 32px 16px 48px; }
+      .pr-text { margin-bottom: 24px; }
+      .tier-card { width: 100%; padding: 12px 14px; }
+    }
   </style>
 </head>
 <body>
@@ -69,10 +94,10 @@
 
   <p class="tier-select-label">Choose your membership tier</p>
   <div class="tier-grid" id="tierGrid">
-    <div class="tier-card selected" data-tier="edit" data-monthly="14.75"><p class="tier-name">Edit</p><p class="tier-price"><span class="tier-price-aud">$50 setup + $14.75/mo AUD</span><span class="tier-price-converted" data-converted-for="edit"></span></p></div>
-    <div class="tier-card" data-tier="spotlight" data-monthly="15.95"><p class="tier-name">Spotlight</p><p class="tier-price"><span class="tier-price-aud">$50 setup + $15.95/mo AUD</span><span class="tier-price-converted" data-converted-for="spotlight"></span></p></div>
-    <div class="tier-card" data-tier="feature" data-monthly="17.25"><p class="tier-name">Feature</p><p class="tier-price"><span class="tier-price-aud">$50 setup + $17.25/mo AUD</span><span class="tier-price-converted" data-converted-for="feature"></span></p></div>
-    <div class="tier-card" data-tier="icon" data-monthly="19.95"><p class="tier-name">Icon</p><p class="tier-price"><span class="tier-price-aud">$50 setup + $19.95/mo AUD</span><span class="tier-price-converted" data-converted-for="icon"></span></p></div>
+    <button type="button" class="tier-card selected" aria-pressed="true" data-tier="edit" data-monthly="14.75"><span class="tier-name">Edit</span><span class="tier-price"><span class="tier-price-aud">$50 setup + $14.75/mo AUD</span><span class="tier-price-converted" data-converted-for="edit"></span></span></button>
+    <button type="button" class="tier-card" aria-pressed="false" data-tier="spotlight" data-monthly="15.95"><span class="tier-name">Spotlight</span><span class="tier-price"><span class="tier-price-aud">$50 setup + $15.95/mo AUD</span><span class="tier-price-converted" data-converted-for="spotlight"></span></span></button>
+    <button type="button" class="tier-card" aria-pressed="false" data-tier="feature" data-monthly="17.25"><span class="tier-name">Feature</span><span class="tier-price"><span class="tier-price-aud">$50 setup + $17.25/mo AUD</span><span class="tier-price-converted" data-converted-for="feature"></span></span></button>
+    <button type="button" class="tier-card" aria-pressed="false" data-tier="icon" data-monthly="19.95"><span class="tier-name">Icon</span><span class="tier-price"><span class="tier-price-aud">$50 setup + $19.95/mo AUD</span><span class="tier-price-converted" data-converted-for="icon"></span></span></button>
   </div>
   <p class="tier-currency-note" id="currencyNote" style="display:none;"></p>
 
@@ -284,11 +309,18 @@
   }
   applyCurrencyConversion();
 
+  function setTier(tier) {
+    selectedTier = tier;
+    document.querySelectorAll(".tier-card").forEach(function(card) {
+      const selected = card.dataset.tier === tier;
+      card.classList.toggle("selected", selected);
+      card.setAttribute("aria-pressed", String(selected));
+    });
+  }
+
   document.querySelectorAll(".tier-card").forEach(function(card) {
     card.addEventListener("click", function() {
-      document.querySelectorAll(".tier-card").forEach(function(c) { c.classList.remove("selected"); });
-      card.classList.add("selected");
-      selectedTier = card.dataset.tier;
+      setTier(card.dataset.tier);
       bindPaymentLink(selectedTier);
     });
   });
@@ -400,10 +432,7 @@
       // their account instead of silently defaulting them back to Edit.
       const savedTier = String(vendorRecord.membershipTier || vendorRecord.tier || "").toLowerCase();
       if (["edit", "spotlight", "feature", "icon"].includes(savedTier)) {
-        selectedTier = savedTier;
-        document.querySelectorAll(".tier-card").forEach(function(card) {
-          card.classList.toggle("selected", card.dataset.tier === selectedTier);
-        });
+        setTier(savedTier);
       }
 
 
@@ -415,6 +444,6 @@
   });
 </script>
 
-<script type="module" src="nav.js"></script>
+<script type="module" src="nav.js?v=20261201-mobile"></script>
 </body>
 </html>

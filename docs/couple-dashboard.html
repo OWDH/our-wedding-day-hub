@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Couple Dashboard | Our Wedding Day Hub</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=20261201-mobile">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -65,6 +65,12 @@
       }
       .nav-links.active a:last-child,
       .nav-links.active button:last-child { border-bottom: none; }
+    }
+    .dash-main { min-width: 0; }
+    .favourites-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); }
+    .fav-card { overflow-wrap: anywhere; }
+    @media (max-width: 700px) {
+      .dash-nav-link, .fav-card-remove, .dash-main .btn-ink { min-height: 44px; }
     }
 </style>
 </head>
@@ -195,6 +201,6 @@ onAuthStateChanged(auth, async (user) => {
 });
 document.getElementById('logoutBtn').addEventListener('click', async () => { await signOut(auth); window.location.href = 'index.html'; });
 </script>
-<script type="module" src="nav.js"></script>
+<script type="module" src="nav.js?v=20261201-mobile"></script>
 </body>
 </html>

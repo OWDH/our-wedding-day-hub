@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Messages | Our Wedding Day Hub</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=20261201-mobile">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -53,6 +53,43 @@
     @media(max-width:700px){.site-topbar{padding:0 16px;min-height:56px;position:relative}.messages-layout{grid-template-columns:1fr;height:auto}.conversations-panel{height:auto;border-right:none;border-bottom:1px solid var(--ink-rule)}.thread-panel{min-height:60vh}}
     .nav-links{display:flex;align-items:center;gap:8px}.mobile-menu-btn{display:none;background:none;border:none;color:var(--ink);font-size:1.5rem;cursor:pointer;padding:4px}
     @media(max-width:700px){.site-topbar{padding:0 16px !important;min-height:56px !important;position:relative !important}.mobile-menu-btn{display:inline-flex;align-items:center;justify-content:center}.nav-links{display:none}.nav-links.active{display:flex;flex-direction:column;position:absolute;top:56px;right:12px;background:rgba(250,250,248,.97);backdrop-filter:blur(14px);border:1px solid var(--ink-rule);padding:22px;gap:18px;min-width:230px;z-index:999;box-shadow:0 18px 45px rgba(0,0,0,.08)}.nav-links.active a,.nav-links.active button{justify-content:flex-start;width:100%;padding:10px 0;border-bottom:1px solid var(--ink-rule);background:none !important;color:var(--ink) !important;font-size:.76rem;letter-spacing:.12em}.nav-links.active a:last-child,.nav-links.active button:last-child{border-bottom:none}}
+
+    .messages-layout { grid-template-columns: 320px minmax(0, 1fr); }
+    .thread-header-info, .thread-compose textarea { min-width: 0; }
+    .thread-header-info, .msg-bubble, .conv-name { overflow-wrap: anywhere; }
+    .conv-item {
+      width: 100%;
+      border: 0;
+      border-bottom: .5px solid var(--ink-rule);
+      background: var(--cream);
+      text-align: left;
+    }
+    .thread-back { display: none; }
+    @media (max-width: 700px) {
+      .messages-layout { grid-template-columns: minmax(0, 1fr); }
+      .messages-layout .thread-panel { display: none; }
+      .messages-layout.is-thread-open .conversations-panel { display: none; }
+      .messages-layout.is-thread-open .thread-panel {
+        display: flex;
+        min-height: 0;
+        height: calc(100vh - 56px);
+        height: calc(100dvh - 56px);
+      }
+      .thread-back {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        padding: 0 8px;
+        color: var(--ink);
+        background: var(--cream-warm);
+        border: 1px solid var(--ink-rule);
+      }
+      .thread-header, #messagesThread, .thread-compose { padding-inline: 12px; }
+      .thread-compose { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+      .thread-compose textarea { min-width: 0; width: 0; }
+      .send-btn { padding-inline: 12px; }
+      .msg-bubble { max-width: 88%; }
+    }
   </style>
 </head>
 <body>
@@ -69,7 +106,7 @@
 
 <div id="messagesApp" class="messages-layout" style="display:none;">
   <div class="conversations-panel">
-    <div class="conversations-header"><h2>Messages</h2></div>
+    <div class="conversations-header"><h2 id="conversationsTitle" tabindex="-1">Messages</h2></div>
     <div id="conversationsList"><div class="loading-state">Loading&#8230;</div></div>
   </div>
   <div class="thread-panel" id="threadPanel">
@@ -79,6 +116,7 @@
     </div>
     <div id="threadView" style="display:none;flex-direction:column;height:100%;overflow:hidden;">
       <div class="thread-header">
+        <button type="button" class="thread-back" id="threadBack" aria-label="Back to conversations">&#8592; Back</button>
         <div class="thread-header-info">
           <div class="thread-title" id="threadTitle"></div>
           <div class="thread-subtitle" id="threadSubtitle"></div>
@@ -106,6 +144,15 @@ let currentConvId = null;
 let messagesUnsub = null;
 let convsUnsub = null;
 let _isVendorCache = null;
+const mobileMessages = window.matchMedia('(max-width: 700px)');
+const messagesApp = document.getElementById('messagesApp');
+const threadBack = document.getElementById('threadBack');
+
+threadBack.addEventListener('click', function() {
+  messagesApp.classList.remove('is-thread-open');
+  const activeItem = document.querySelector('.conv-item.active');
+  (activeItem || document.getElementById('conversationsTitle')).focus();
+});
 
 // ── Determine vendor/couple role from users collection ──
 async function getIsVendor() {
@@ -178,18 +225,19 @@ async function loadConversations() {
           lastTime = new Date(conv.lastMessageAt.toDate()).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
         } catch(e) { lastTime = ''; }
       }
-      var item = document.createElement('div');
+      var item = document.createElement('button');
+      item.type = 'button';
       item.className = 'conv-item' + (d.id === currentConvId ? ' active' : '');
       // Names and message previews are written by users; never parse them as HTML.
-      var nameEl = document.createElement('div'); nameEl.className = 'conv-name';
+      var nameEl = document.createElement('span'); nameEl.className = 'conv-name';
       nameEl.appendChild(document.createTextNode(String(otherName || '')));
       if (unread > 0) {
         var unreadEl = document.createElement('span'); unreadEl.className = 'unread-badge';
         unreadEl.textContent = String(unread); nameEl.appendChild(unreadEl);
       }
-      var previewEl = document.createElement('div'); previewEl.className = 'conv-preview';
+      var previewEl = document.createElement('span'); previewEl.className = 'conv-preview';
       previewEl.textContent = String(lastMsg || '');
-      var timeEl = document.createElement('div'); timeEl.className = 'conv-time';
+      var timeEl = document.createElement('span'); timeEl.className = 'conv-time';
       timeEl.textContent = lastTime;
       item.append(nameEl, previewEl, timeEl);
       item.addEventListener('click', function() { openConversation(d.id, conv, item, isVend); });
@@ -215,6 +263,8 @@ function openConversation(convId, conv, itemEl, isVend) {
   var subtitle = isVend ? (conv.coupleEmail || '') : (conv.vendorName || '');
   document.getElementById('threadTitle').textContent = otherName;
   document.getElementById('threadSubtitle').textContent = subtitle;
+  messagesApp.classList.add('is-thread-open');
+  if (mobileMessages.matches) threadBack.focus();
 
   // Mark as read
   var unreadField = isVend ? 'vendorUnread' : 'coupleUnread';
@@ -290,6 +340,6 @@ document.getElementById('replyBody').addEventListener('keydown', function(e) {
   }
 });
 </script>
-<script type="module" src="nav.js"></script>
+<script type="module" src="nav.js?v=20261201-mobile"></script>
 </body>
 </html>

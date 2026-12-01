@@ -231,6 +231,19 @@
       .journal-stats { flex-wrap: wrap; }
       .journal-stat { min-width: 50%; }
     }
+
+    @media (max-width: 760px) {
+      .admin-topbar { gap: 8px; flex-wrap: wrap; padding: 8px 16px 0; }
+      .admin-topbar-title { min-width: 0; }
+      .admin-topbar-user { flex: 0 0 auto; max-width: 100%; overflow-wrap: anywhere; }
+      .admin-topbar-user:empty { display: none; }
+      .admin-topbar-links { flex: 0 0 100%; flex-wrap: wrap; margin-left: 0; }
+      .admin-topbar-link { display: inline-flex; align-items: center; min-height: 44px; }
+      .admin-topbar-link:first-child { border-left: 0; padding-left: 0; }
+    }
+    @media (max-width: 760px) {
+      .admin-page :is(input:not([type="checkbox"]), select, textarea) { font-size: 16px; min-width: 0; max-width: 100%; }
+    }
   </style>
 </head>
 

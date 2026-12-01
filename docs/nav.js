@@ -4,22 +4,22 @@
 // Navigation renders independently of Firebase so a blocked/slow auth service
 // can never prevent the menu, mobile controls or Join link from working.
 
-const SITE_BUILD = "20260911-2";
+const SITE_BUILD = "20261201-mobile";
 
 function buildSiteNav() {
   const navMount = document.getElementById("siteNav");
   if (!navMount) return null;
 
   navMount.innerHTML = `
-    <header class="site-topbar">
+    <header class="site-topbar" data-responsive-nav>
       <a href="index.html" class="site-topbar-logo-wrap" aria-label="Go to homepage">
         <img src="images/logo1.png" alt="Our Wedding Day Hub" class="site-topbar-logo">
       </a>
       <div class="site-topbar-title">
         <h1>Our Wedding Day Hub</h1>
       </div>
-      <nav class="site-topbar-actions">
-        <div class="nav-links">
+      <nav class="site-topbar-actions" aria-label="Main navigation">
+        <div class="nav-links" id="siteNavLinks">
           <a href="categories.html" class="site-topbar-link">Categories</a>
           <a href="shop.html" class="site-topbar-link">Boutique</a>
           <a href="journal.html" class="site-topbar-link">The Journal</a>
@@ -32,27 +32,47 @@ function buildSiteNav() {
         </div>
         <a href="login.html" id="loginLink" class="site-topbar-link">Log In</a>
         <a href="signup.html?v=${SITE_BUILD}" id="joinLink" class="site-topbar-btn">Join</a>
-        <button class="mobile-menu-btn" type="button" aria-label="Open menu">☰</button>
+        <button class="mobile-menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="siteNavLinks">☰</button>
       </nav>
     </header>
   `;
 
-  const menuBtn = navMount.querySelector(".mobile-menu-btn");
-  const navLinks = navMount.querySelector(".nav-links");
+  return navMount;
+}
 
-  if (menuBtn && navLinks) {
-    menuBtn.addEventListener("click", () => navLinks.classList.toggle("active"));
-    navLinks.addEventListener("click", (e) => {
-      if (e.target.tagName === "A" || e.target.tagName === "BUTTON") {
-        navLinks.classList.remove("active");
-      }
-    });
-    document.addEventListener("click", (e) => {
-      if (!navMount.contains(e.target)) navLinks.classList.remove("active");
-    });
+function wireMobileMenu(header) {
+  if (!header) return;
+  const menuBtn = header.querySelector(".mobile-menu-btn");
+  const navLinks = header.querySelector(".nav-links");
+  const mobileLayout = window.matchMedia("(max-width: 900px)");
+
+  function setMenuOpen(open) {
+    navLinks.classList.toggle("active", open);
+    menuBtn.setAttribute("aria-expanded", String(open));
+    menuBtn.setAttribute("aria-label", open ? "Close menu" : "Open menu");
   }
 
-  return navMount;
+  menuBtn.addEventListener("click", () => {
+    const open = !navLinks.classList.contains("active");
+    setMenuOpen(open);
+    if (open) navLinks.querySelector("a")?.focus();
+  });
+  navLinks.addEventListener("click", (event) => {
+    if (event.target.closest("a, button")) setMenuOpen(false);
+  });
+  document.addEventListener("click", (event) => {
+    if (!header.contains(event.target)) setMenuOpen(false);
+  });
+  header.addEventListener("focusout", (event) => {
+    if (event.relatedTarget && !header.contains(event.relatedTarget)) setMenuOpen(false);
+  });
+  header.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && navLinks.classList.contains("active")) {
+      setMenuOpen(false);
+      menuBtn.focus();
+    }
+  });
+  mobileLayout.addEventListener("change", () => setMenuOpen(false));
 }
 
 async function wireAuthState(navMount) {
@@ -143,4 +163,5 @@ async function wireAuthState(navMount) {
 }
 
 const navMount = buildSiteNav();
+wireMobileMenu(document.querySelector("[data-responsive-nav]"));
 wireAuthState(navMount);
