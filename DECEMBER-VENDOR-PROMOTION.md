@@ -1,6 +1,6 @@
 # December 2026 vendor promotion
 
-**Launch status as of 1 December 2026:** Stripe sandbox billing and automated regression checks passed. Integrated Stripe Checkout and Firebase activation, live preflight and launch approval remain pending. Production redemption remains disabled.
+**Launch status as of 1 December 2026:** Stripe sandbox billing and local Firebase activation checks passed. A connected Stripe-to-Firebase staging payment and production preflight remain pending. Production redemption remains disabled.
 
 ## Verified production baseline
 
@@ -16,7 +16,7 @@
 | Feature | 30 December 2026 | 50.00 | 28 February 2027 | 17.25 |
 | Icon | 31 December 2026 | 50.00 | 28 February 2027 | 19.95 |
 
-The Stripe Test Clock runs used synthetic customers, matching AUD prices and test card payment methods. Each trial had no additional invoice before it ended, and each first regular invoice contained one line. These trials verified Stripe billing independently of the website. The updated draft passed 117 function tests and nine Firestore emulator tests. GitHub membership regression checks passed for the earlier signup fix. With the Stripe API version used by this application's locked Stripe SDK (2025-08-27.basil), real sandbox Checkout Sessions showed A$50 due for all four packages. A hosted Edit checkout was paid with a test card, and Stripe recorded it as complete and paid at A$50. Firebase activation was not part of that hosted fixture.
+The Stripe Test Clock runs used synthetic customers, matching AUD prices and test card payment methods. Each trial had no additional invoice before it ended, and each first regular invoice contained one line. These trials verified Stripe billing independently of the website. The updated draft passed 117 function tests and nine Firestore emulator tests. GitHub membership regression checks passed for the earlier signup fix. With the Stripe API version used by this application's locked Stripe SDK (2025-08-27.basil), real sandbox Checkout Sessions showed A$50 due for all four packages. A hosted Edit checkout was paid with a test card, and Stripe recorded it as complete and paid at A$50. Firebase activation was not part of that hosted fixture. Separately, the application passed an end-to-end local Auth and Firestore emulator run for four synthetic vendors. The real webhook signature verifier rejected forged signatures, accepted signed test events, deduplicated repeated delivery, activated the correct membership tier and confirmed the A$50 amount and billing date. The Icon case verified the approved after-midnight handling. That run used synthetic Stripe responses. Both the embedded and standalone Google Cloud Shell returned Site Unavailable when attempting to connect the sandbox credential to the application.
 
 ## Implementation
 
