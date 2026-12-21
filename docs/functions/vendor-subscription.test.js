@@ -23,7 +23,14 @@ function fixture() {
     const key=name+"/"+id;
     return {get:async()=>({data:()=>data.get(key)}), set:value=>data.set(key,value), delete:()=>data.delete(key)};
   }}),runTransaction:fn=>fn({get:ref=>ref.get(),set:(ref,val)=>ref.set(val),delete:ref=>ref.delete()})};
-  const stripe = { events:{retrieve:async()=>event}, invoices:{retrieve:async()=>invoice},
+  const charge = {id:'ch_fixture',payment_intent:'pi_fixture',status:'succeeded',livemode:true,
+    paid:true,captured:true,refunded:false,disputed:false,amount_refunded:0,customer:session.customer,
+    currency:'aud',get amount_captured(){return invoice.amount_paid;}};
+  const intent = {id:'pi_fixture',status:'succeeded',livemode:true,latest_charge:charge,
+    customer:session.customer,currency:'aud',get amount_received(){return invoice.amount_paid;}};
+  const payment = {livemode:true,status:'paid',invoice:invoice.id,currency:'aud',
+    get amount_paid(){return invoice.amount_paid;},payment:{type:'payment_intent',payment_intent:intent}};
+  const stripe = { invoicePayments:{list:async()=>({data:[payment],has_more:false})},events:{retrieve:async()=>event}, invoices:{retrieve:async()=>invoice},
     subscriptions:{retrieve:async()=>subscription} };
   const calls = [];
   const post = async (url, opts) => {
@@ -34,7 +41,7 @@ function fixture() {
     body:{measurement:allowed?disclosure:null}}, {...session,status:"open"},uid,true);
   const run = (options={})=>processSubscription({db,stripe,eventId:"evt_fixture",enabled:true,
     token:"fixture-only",post,now:now+10,...options});
-  return {db,uid,session,subscription,invoice,vendor,event,calls,choose,run,data};
+  return {db,uid,charge,intent,payment,stripe,session,subscription,invoice,vendor,event,calls,choose,run,data};
 }
 test("only explicitly opted-in paid checkouts, once across retries and async notifications", async()=>{
   const f=fixture();
@@ -91,4 +98,28 @@ test("withdrawing an open checkout prevents a later conversion", async()=>{
   await require("./vendor-subscription").withdrawChoice(f.db,f.uid);
   await f.run();
   assert.equal(f.calls.length,0);
+});
+
+test("no conversion without captured, undisputed money from this invoice and customer", async()=>{
+  for(const mutate of [
+    f=>f.charge.captured=false, f=>f.charge.paid=false, f=>f.charge.refunded=true,
+    f=>f.charge.amount_refunded=1, f=>f.charge.disputed=true, f=>f.charge.status="failed",
+    f=>f.charge.livemode=false, f=>f.charge.customer="other", f=>f.intent.status="processing",
+    f=>f.payment.status="open", f=>f.payment.invoice="other", f=>f.payment.currency="usd",
+    f=>f.payment.payment.type="payment_record", f=>f.intent.latest_charge=null,
+    f=>f.charge.payment_intent="other", f=>f.stripe.invoicePayments.list=async()=>({data:[]}),
+    f=>f.stripe.invoicePayments.list=async()=>({data:[f.payment,f.payment]}),
+    f=>f.stripe.invoicePayments.list=async()=>{await f.choose(false);return {data:[f.payment]};},
+    f=>Object.defineProperty(f.charge,"amount_captured",{value:500}),
+    f=>Object.defineProperty(f.intent,"amount_received",{value:600})
+  ]) {
+    const f=fixture(); await f.choose(); mutate(f);await f.run();
+    assert.equal(f.calls.length,0,String(mutate));
+  }
+});
+test("direct Stripe charge is verified against its invoice before sending", async()=>{
+  const f=fixture();
+  f.payment.payment={type:"charge",charge:f.charge.id};
+  f.stripe.charges={retrieve:async id=>{assert.equal(id,f.charge.id);return f.charge;}};
+  await f.choose();await f.run();assert.equal(f.calls.length,1);
 });

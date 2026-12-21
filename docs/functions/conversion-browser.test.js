@@ -14,24 +14,36 @@ test("only newly persisted vendor profiles trigger registration", async () => {
   const context = { state, window: { owdhPrivacy: { allowed: () => false, registration: id => calls.push(id) } },
     crypto: crypto.webcrypto, setTimeout, clearTimeout };
   vm.runInNewContext(signup.slice(signup.indexOf("  function withTimeout"), signup.indexOf("  window.handleSignup =")), context);
-  await context.reportNewVendor(true, false);
-  assert.equal(calls.length, 0);
-  context.window.owdhPrivacy.allowed = key => key === "advertising";
-  await context.reportNewVendor(false, false);
-  await context.reportNewVendor(true, true);
-  state.role = "couple";
-  await context.reportNewVendor(true, false);
-  assert.equal(calls.length, 0);
-  state.role = "vendor";
-  await context.reportNewVendor(true, false);
-  assert.equal(calls.length, 1);
+  const email = 'vendor@example.test', uid = 'demo';
+  const fb = {auth:{currentUser:{uid}},doc:(_,name)=>name};
+  let changes = {};
+  fb.getDocFromServer = async name => ({
+    id:uid, exists:()=>true, metadata:{fromCache:false,hasPendingWrites:false},
+    data:()=>({email,role:'vendor',businessName:'Sample',primaryCategory:'Photo'}),
+    ...changes[name]
+  });
+  const run = (fresh=true,invite=false)=>context.reportNewVendor(fresh,invite,fb,uid,email);
+  await run();
+  context.window.owdhPrivacy.allowed = key=>key==="advertising";
+  await run(false);
+  await run(true,true);
+  state.role='couple'; await run(); state.role='vendor';
+  for (const error of [{exists:()=>false},{id:'wrong'}, {metadata:{fromCache:true}},
+    {metadata:{hasPendingWrites:true}}, {data:()=>({role:'couple',email})},
+    {data:()=>({role:'vendor',email:'other@example.test'})}]) {
+    for (const key of ['users','vendors']) { changes={[key]:error}; await run(); }
+  }
+  changes={};
+  fb.auth.currentUser=null; await run(); fb.auth.currentUser={uid};
+  const lookup=fb.getDocFromServer;
+  fb.getDocFromServer=async()=>{ throw Error('offline'); }; await run(); fb.getDocFromServer=lookup;
+  assert.equal(calls.length,0);
+  await Promise.all([run(),run()]);
+  await run();
+  assert.equal(calls.length,1);
   assert.match(calls[0], /^owdh_reg_[a-f0-9-]{36}$/);
-  assert.match(signup, /const createdVendor = await retryOnce[^\n]+vendors[^\n]+\n\s+await retryOnce[^\n]+ensureRegistrationCategories[^\n]+\n\s+await reportNewVendor\(createdVendor, hasFoundingInvite\)/);
-  assert.equal(signup.match(/owdhPrivacy\.registration\(/g).length, 1);
-  context.window.owdhPrivacy.registration = async () => { throw new Error("blocked"); };
-  await context.reportNewVendor(true, false);
-  context.window.owdhPrivacy = undefined;
-  await context.reportNewVendor(true, false);
+  assert.match(signup, /const createdVendor = await retryOnce[^\n]+vendors[^\n]+\n\s+await retryOnce[^\n]+ensureRegistrationCategories[^\n]+\n\s+await reportNewVendor\(createdVendor, hasFoundingInvite, fb, uid, email\)/);
+  assert.equal(signup.match(/owdhPrivacy\.registration\(/g).length,1);
 });
 
 test("reloading the confirmation page cannot emit revenue", () => {

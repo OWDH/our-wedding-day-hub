@@ -74,6 +74,36 @@ async function sendOnce(db, signal, token, post=fetch) {
   return "accepted";
 }
 
+// A paid invoice alone may be settled outside Stripe. Check the payment
+// and its captured charge before attributing money to this membership.
+async function capturedPayment(stripe, invoice) {
+  const payments = await stripe.invoicePayments.list({
+    invoice:invoice.id, status:"paid", limit:2,
+    expand:["data.payment.payment_intent.latest_charge"]
+  });
+  if (payments.has_more || payments.data.length !== 1) return false;
+  const payment = payments.data[0];
+  if (!payment.livemode || payment.status !== "paid" || stripeObjectId(payment.invoice) !== invoice.id ||
+      payment.currency !== invoice.currency || payment.amount_paid !== invoice.amount_paid) return false;
+  let charge;
+  if (payment.payment?.type === "payment_intent") {
+    const intent = payment.payment.payment_intent;
+    if (!intent?.id || !intent.livemode || intent.status !== "succeeded" ||
+        stripeObjectId(intent.customer) !== stripeObjectId(invoice.customer) ||
+        intent.amount_received !== invoice.amount_paid || intent.currency !== invoice.currency) return false;
+    charge = intent.latest_charge;
+    if (stripeObjectId(charge?.payment_intent) !== intent.id) return false;
+  } else if (payment.payment?.type === "charge" && stripeObjectId(payment.payment.charge)) {
+    charge = await stripe.charges.retrieve(stripeObjectId(payment.payment.charge));
+    if (charge.id !== stripeObjectId(payment.payment.charge)) return false;
+  }
+  return !!charge?.id && charge.livemode === true && charge.status === "succeeded" &&
+    charge.captured === true && charge.paid === true && charge.refunded === false &&
+    charge.disputed === false && charge.amount_refunded === 0 &&
+    charge.amount_captured === invoice.amount_paid && charge.currency === invoice.currency &&
+    stripeObjectId(charge.customer) === stripeObjectId(invoice.customer);
+}
+
 async function processSubscription({db, stripe, eventId, token, enabled, post, now=Math.floor(Date.now()/1000)}) {
   if (!enabled || !token) return;
   const event = await stripe.events.retrieve(eventId);
@@ -90,7 +120,9 @@ async function processSubscription({db, stripe, eventId, token, enabled, post, n
     db.collection("vendors").doc(s.client_reference_id).get()
   ]);
   const signal = subscriptionSignal({session:s, invoice, subscription, vendor:vendor.data(), choice:(await ref.get()).data(), now});
-  if (!signal) return;
+  if (!signal || !await capturedPayment(stripe, invoice)) return;
+  const latest = (await ref.get()).data();
+  if (!latest?.allowed || latest.version !== disclosure || latest.at !== choice.at || latest.subject !== choice.subject) return;
   const result = await sendOnce(db, signal, token, post);
   await ref.delete();
   return result;
