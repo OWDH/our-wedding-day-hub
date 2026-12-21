@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
   <title>Payment Confirmed | Our Wedding Day Hub</title>
   <link rel="stylesheet" href="style.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -109,15 +110,19 @@
 
     const verifiedSessionId = String(confirmation.session_id || "");
     const verifiedAmountCents = Number(confirmation.amount_total);
-    if (!verifiedSessionId.startsWith("cs_") || verifiedSessionId !== sessionId) return false;
+    if (!verifiedSessionId.startsWith("cs_live_") || verifiedSessionId !== sessionId) return false;
     if (!Number.isFinite(verifiedAmountCents) || verifiedAmountCents <= 0) return false;
 
-    const dedupeKey = PURCHASE_DEDUPE_PREFIX + verifiedSessionId;
+    // Never pass a Stripe Checkout Session ID to an advertising tool.
+    if (hasTrackedPurchase(PURCHASE_DEDUPE_PREFIX + verifiedSessionId)) return true;
+    const bytes = new TextEncoder().encode("owdh:purchase:v1:" + verifiedSessionId);
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    const eventId = "owdh_pay_" + Array.from(hash, b => b.toString(16).padStart(2, "0")).join("");
+    const dedupeKey = PURCHASE_DEDUPE_PREFIX + eventId;
     if (hasTrackedPurchase(dedupeKey)) return true;
 
     await waitForPurchaseTracker();
 
-    const eventId = "owdh_" + verifiedSessionId;
     const amountCents = Number(confirmation.amount_total || 0);
     const value = amountCents > 0 ? amountCents / 100 : 0;
     const currency = String(confirmation.currency || "AUD").toUpperCase();
@@ -205,8 +210,9 @@
     try {
       const confirmation = await confirmWithStripe(user);
       if (confirmation.ok) {
-        await trackVerifiedPurchase(confirmation);
         showSuccess(confirmation);
+        // Membership confirmation and navigation do not depend on analytics.
+        void trackVerifiedPurchase(confirmation).catch(() => {});
       } else if (confirmation.paymentReview) {
         showError("We received your registration payment and need to review it. Please contact support before making another payment.");
       } else {

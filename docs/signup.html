@@ -219,6 +219,7 @@
   }
 
   window.setRole = function (role) {
+    if (state.busy) return;
     if (role !== 'vendor' && role !== 'couple') return;
     state.role = role;
     updateOffer();
@@ -255,7 +256,7 @@
 
   document.querySelectorAll('.tier-card').forEach((card) => {
     card.addEventListener('click', function () {
-      setTier(card.dataset.tier);
+      if (!state.busy) setTier(card.dataset.tier);
     });
   });
 
@@ -324,6 +325,18 @@
     return raw ? 'Registration could not be completed: ' + raw : 'Registration could not be completed. Please try again.';
   }
 
+  // Only the transaction that creates the vendor profile can signal a new
+  // registration. Do not send names, email addresses, invitation codes or UIDs.
+  async function reportNewVendor(created, invited) {
+    if (created !== true || invited || state.role !== 'vendor') return;
+    try {
+      if (typeof window.zaraz?.track !== 'function') return;
+      const event = { registration_type: 'vendor', event_id: 'owdh_reg_' + crypto.randomUUID() };
+      await withTimeout(Promise.resolve(window.zaraz.track('CompleteRegistration', event)), 600,
+        'Registration analytics timed out');
+    } catch (_) { /* A blocked tracker must never interrupt a registration. */ }
+  }
+
   window.handleSignup = async function () {
     if (state.busy) return;
     message('');
@@ -357,14 +370,6 @@
         25000,
         'Account creation timed out. Please try again.'
       );
-
-      try {
-        if (!window.__owdhResumedSignup && window.zaraz && typeof window.zaraz.track === 'function') {
-          window.zaraz.track('CompleteRegistration', { registration_type: state.role });
-        }
-      } catch (_) {
-        // Tracking must never block registration.
-      }
 
       const uid = credential.user.uid;
       const params = new URLSearchParams(window.location.search);
@@ -402,8 +407,9 @@
         // Confirm profile creation before taking payment. Retrying is safe:
         // existing documents and payment fields are never replaced.
         await retryOnce(() => ensureSignupDocument(doc(db, 'users', uid), userData));
-        await retryOnce(() => ensureSignupDocument(doc(db, 'vendors', uid), vendorData));
+        const createdVendor = await retryOnce(() => ensureSignupDocument(doc(db, 'vendors', uid), vendorData));
         await retryOnce(() => ensureRegistrationCategories(doc(db, 'vendors', uid)));
+        await reportNewVendor(createdVendor, hasFoundingInvite);
 
         if (hasInvite) {
           // Email ownership must be verified before the backend grants access.
