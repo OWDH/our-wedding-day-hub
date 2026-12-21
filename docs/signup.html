@@ -189,7 +189,7 @@
 (function () {
   'use strict';
 
-  const BUILD = '20261029-magician-1';
+  const BUILD = '20261221-verified-vendor';
   const state = {
     role: 'vendor',
     tier: 'edit',
@@ -335,10 +335,23 @@
 
   // Only the transaction that creates the vendor profile can signal a new
   // registration. Do not send names, email addresses, invitation codes or UIDs.
-  async function reportNewVendor(created, invited) {
+  const reportedVendors = new Set();
+  async function reportNewVendor(created, invited, fb, uid, email) {
     if (created !== true || invited || state.role !== 'vendor') return;
     try {
-      if (!window.owdhPrivacy?.allowed('advertising')) return;
+      if (!window.owdhPrivacy?.allowed('advertising') || !uid || !email ||
+          fb.auth.currentUser?.uid !== uid || reportedVendors.has(uid)) return;
+      // Never count a cached, pending or mismatched record. A read failure
+      // must not hold up membership checkout or affect the saved account.
+      const snapshots = await withTimeout(Promise.all(['users','vendors'].map(collection =>
+        fb.getDocFromServer(fb.doc(fb.db, collection, uid)))), 2500, 'Profile confirmation timed out');
+      if (snapshots.some(s => !s.exists() || s.id !== uid || s.metadata.fromCache ||
+          s.metadata.hasPendingWrites || s.data().role !== 'vendor' ||
+          String(s.data().email || '').trim().toLowerCase() !== email)) return;
+      if (!snapshots[1].data().businessName?.trim() || !snapshots[1].data().primaryCategory ||
+          fb.auth.currentUser?.uid !== uid || reportedVendors.has(uid) ||
+          !window.owdhPrivacy?.allowed('advertising')) return;
+      reportedVendors.add(uid);
       const id = 'owdh_reg_' + crypto.randomUUID();
       await withTimeout(Promise.resolve(window.owdhPrivacy.registration(id)), 600,
         'Registration analytics timed out');
@@ -417,7 +430,7 @@
         await retryOnce(() => ensureSignupDocument(doc(db, 'users', uid), userData));
         const createdVendor = await retryOnce(() => ensureSignupDocument(doc(db, 'vendors', uid), vendorData));
         await retryOnce(() => ensureRegistrationCategories(doc(db, 'vendors', uid)));
-        await reportNewVendor(createdVendor, hasFoundingInvite);
+        await reportNewVendor(createdVendor, hasFoundingInvite, fb, uid, email);
 
         if (hasInvite) {
           // Email ownership must be verified before the backend grants access.
