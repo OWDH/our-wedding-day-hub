@@ -106,6 +106,11 @@
     <input id="promoCode" type="text" autocapitalize="characters" spellcheck="false" maxlength="40" autocomplete="off">
     <p id="promoDetails" hidden>New vendors can use DECEMBER2026 from 1 to 31 December. Pay A$50 upfront and get your first two months of membership free.</p>
   </div>
+  <p id="adChoice" hidden style="text-align:left;font-size:.88rem">
+    <label><input id="allowMeasurement" type="checkbox" autocomplete="off">
+    Optional. Share my membership start, payment amount, hashed email and browser information with Meta to measure ads.
+    I can join without agreeing.</label> <a href="privacy.html" target="_blank" rel="noopener">Privacy policy</a>
+  </p>
   <dialog id="promoSummary" aria-labelledby="promoSummaryTitle">
     <h2 id="promoSummaryTitle">Review your December offer</h2>
     <p id="promoAmounts"></p>
@@ -164,6 +169,11 @@
   const decemberWindow = now >= Date.parse("2026-12-01T00:00:00+11:00")
     && now < Date.parse("2027-01-01T00:00:00+11:00");
   if (!inviteToken) {
+    const consent = document.getElementById("allowMeasurement");
+    consent.checked = false;
+    callFunctionsApi("/vendor-measurement", {method:"GET"}).then(data => {
+      if (data.available === true) document.getElementById("adChoice").hidden = false;
+    }).catch(() => {});
     promoField.hidden = !decemberWindow;
     callFunctionsApi("/december-promotion", { method: "GET" }).then(data => {
       if (data.active === true) {
@@ -357,7 +367,8 @@
     try {
       const checkout = await callFunctionsApi("/create-checkout-session", {
         user: currentUser,
-        body: { plan: TIER_TO_PLAN[selectedTier] || selectedTier, ...(!promoField.hidden && { promotionCode: promoCode.value }) }
+        body: { plan: TIER_TO_PLAN[selectedTier] || selectedTier,
+          ...(!document.getElementById("adChoice").hidden && document.getElementById("allowMeasurement").checked && { measurement: "vendor-meta-checkout-v1" }), ...(!promoField.hidden && { promotionCode: promoCode.value }) }
       });
       if (checkout && checkout.alreadyPaid) {
         window.location.href = "dashboard.html";

@@ -46,7 +46,7 @@ test("one verified payment signal on reload, no raw Checkout ID or test payments
   const session_id = "cs_live_synthetic_fixture";
   const purchase = purchaseHarness(session_id, window);
   const confirmed = { verified:true, session_id, payment_status:"paid", amount_total:5000, currency:"aud" };
-  for (const invalid of [{verified:false},{payment_status:"unpaid"},{amount_total:0},{session_id:"cs_live_other"}]) {
+  for (const invalid of [{serverMeasurementMode:true},{verified:false},{payment_status:"unpaid"},{amount_total:0},{session_id:"cs_live_other"}]) {
     assert.equal(await purchase({...confirmed,...invalid}),false);
   }
   assert.equal(await purchaseHarness("cs_test_fixture",window)({...confirmed,session_id:"cs_test_fixture"}),false);

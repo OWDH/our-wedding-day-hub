@@ -201,6 +201,13 @@
   const byId = (id) => document.getElementById(id);
   let decemberOfferActive = false;
   const hasFoundingInvite = new URLSearchParams(window.location.search).has('invite');
+  let measurementStep = false;
+  if (!hasFoundingInvite) {
+    fetch('https://us-central1-ourweddingdayhub.cloudfunctions.net/api/vendor-measurement')
+      .then(res => res.ok ? res.json() : null)
+      .then(data => { measurementStep = data?.available === true; })
+      .catch(() => {});
+  }
   const updateOffer = () => { byId('decemberOffer').hidden = !decemberOfferActive || state.role !== 'vendor'; };
   if (!hasFoundingInvite) {
     fetch('https://us-central1-ourweddingdayhub.cloudfunctions.net/api/december-promotion')
@@ -427,7 +434,7 @@
         const now = Date.now();
         const decemberWindow = now >= Date.parse('2026-12-01T00:00:00+11:00')
           && now < Date.parse('2027-01-01T00:00:00+11:00');
-        if (decemberOfferActive || decemberWindow) {
+        if (decemberOfferActive || decemberWindow || measurementStep) {
           window.location.href = 'payment-required.html';
           return;
         }

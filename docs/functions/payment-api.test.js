@@ -38,6 +38,7 @@ function loadApi({ vendor = {}, userRole = "vendor", stripeError = false, stripe
   }
   const modules = {
     "firebase-functions/v2/https": { onRequest: (_opts, fn) => fn },
+    "firebase-functions/v2/firestore": { onDocumentWritten: (_opts, fn) => fn },
     "firebase-functions/v2/storage": { onObjectFinalized: () => {} },
     "firebase-functions/params": { defineSecret: name => ({ value: () => name === "FOUNDING_INVITE_SIGNING_KEY" ? inviteSecret : "stub" }) },
     "firebase-admin/app": { initializeApp: admin.initializeApp },

@@ -106,6 +106,7 @@
   }
 
   async function trackVerifiedPurchase(confirmation) {
+    if (confirmation?.serverMeasurementMode) return false;
     if (!confirmation || confirmation.verified !== true || confirmation.payment_status !== "paid") return false;
 
     const verifiedSessionId = String(confirmation.session_id || "");
