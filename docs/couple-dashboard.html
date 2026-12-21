@@ -73,6 +73,7 @@
       .dash-nav-link, .fav-card-remove, .dash-main .btn-ink { min-height: 44px; }
     }
 </style>
+  <script defer src="consent.js?v=20261221"></script>
 </head>
 <body>
 <header class="site-topbar">
@@ -202,5 +203,6 @@ onAuthStateChanged(auth, async (user) => {
 document.getElementById('logoutBtn').addEventListener('click', async () => { await signOut(auth); window.location.href = 'index.html'; });
 </script>
 <script type="module" src="nav.js?v=20261201-mobile"></script>
+<div style="text-align:center;padding:12px"><button type="button" data-privacy-settings style="border:0;background:transparent;color:inherit;cursor:pointer;font:inherit;font-size:14px;text-decoration:underline;min-height:44px;padding:0 4px">Privacy Settings</button></div>
 </body>
 </html>

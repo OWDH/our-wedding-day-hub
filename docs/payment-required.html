@@ -76,6 +76,7 @@
       .tier-card { width: 100%; padding: 12px 14px; }
     }
   </style>
+  <script defer src="consent.js?v=20261221"></script>
 </head>
 <body>
 
@@ -106,6 +107,10 @@
     <input id="promoCode" type="text" autocapitalize="characters" spellcheck="false" maxlength="40" autocomplete="off">
     <p id="promoDetails" hidden>New vendors can use DECEMBER2026 from 1 to 31 December. Pay A$50 upfront and get your first two months of membership free.</p>
   </div>
+  <p id="adChoice" hidden style="text-align:left;font-size:.88rem">
+    <label><input id="allowMeasurement" type="checkbox" autocomplete="off">
+    I agree to Our Wedding Day Hub sharing limited membership information, including my subscription status, payment amount, browser information and hashed email address, with Meta to measure advertising performance. This is optional and does not affect my membership.</label> <a href="privacy.html" target="_blank" rel="noopener">Privacy policy</a>
+  </p>
   <dialog id="promoSummary" aria-labelledby="promoSummaryTitle">
     <h2 id="promoSummaryTitle">Review your December offer</h2>
     <p id="promoAmounts"></p>
@@ -119,6 +124,7 @@
   <p class="pr-status" id="prStatus" role="status">Choose a membership tier, then continue to secure payment.</p>
   <button type="button" class="pr-logout" id="resendVerificationBtn" hidden>Resend verification email</button>
   <button type="button" class="pr-logout" id="prLogoutLink">Log out</button>
+<button type="button" data-privacy-settings style="border:0;background:transparent;color:inherit;cursor:pointer;font:inherit;font-size:14px;text-decoration:underline;min-height:44px;padding:0 4px">Privacy Settings</button>
 </main>
 
 <script type="module">
@@ -163,7 +169,44 @@
   const now = Date.now();
   const decemberWindow = now >= Date.parse("2026-12-01T00:00:00+11:00")
     && now < Date.parse("2027-01-01T00:00:00+11:00");
+  const consent = document.getElementById("allowMeasurement");
+  const adChoice = document.getElementById("adChoice");
+  let measurementAvailable = false;
+  let consentRevision = 0;
+  const permitted = () => measurementAvailable && !!currentUser && !inviteToken &&
+    window.owdhPrivacy?.allowed("advertising") === true;
+  function refreshChoice(reset = false) {
+    adChoice.hidden = !permitted();
+    if (reset || adChoice.hidden) {
+      consentRevision++;
+      consent.checked = false;
+      if (promoSummary.open) promoSummary.close();
+    }
+  }
+  async function withdrawChoice(user) {
+    if (!user || !measurementAvailable) return;
+    try { await callFunctionsApi("/withdraw-vendor-measurement", {user}); }
+    catch (_) { setStatus("We could not confirm the change for any open Stripe checkout. Please restart checkout here before paying."); }
+  }
+  consent.onchange = () => { if (!consent.checked) void withdrawChoice(currentUser); };
+  window.addEventListener("owdh:privacy", () => {
+    const wasChecked = consent.checked;
+    refreshChoice();
+    if (wasChecked && !permitted()) void withdrawChoice(currentUser);
+  });
+  window.addEventListener("pageshow", e => {
+    if (e.persisted) {
+      setBusy(false);
+      refreshChoice(true);
+      void withdrawChoice(currentUser);
+    }
+  });
+  refreshChoice(true);
   if (!inviteToken) {
+    callFunctionsApi("/vendor-measurement", {method:"GET"}).then(data => {
+      measurementAvailable = data.available === true;
+      refreshChoice();
+    }).catch(() => {});
     promoField.hidden = !decemberWindow;
     callFunctionsApi("/december-promotion", { method: "GET" }).then(data => {
       if (data.active === true) {
@@ -182,6 +225,7 @@
 
   function setBusy(busy) {
     checkoutInFlight = busy;
+    consent.disabled = busy;
     const btn = document.getElementById("goToPaymentBtn");
     if (btn) btn.classList.toggle("is-busy", busy);
   }
@@ -355,10 +399,20 @@
     bindPaymentLink(selectedTier);
 
     try {
+      const share = permitted() && !adChoice.hidden && consent.checked;
+      const revision = consentRevision;
+      const user = currentUser;
       const checkout = await callFunctionsApi("/create-checkout-session", {
         user: currentUser,
-        body: { plan: TIER_TO_PLAN[selectedTier] || selectedTier, ...(!promoField.hidden && { promotionCode: promoCode.value }) }
+        body: { plan: TIER_TO_PLAN[selectedTier] || selectedTier,
+          ...(share && { measurement: "vendor-meta-checkout-v1" }), ...(!promoField.hidden && { promotionCode: promoCode.value }) }
       });
+      if (user !== currentUser || (share && (revision !== consentRevision || !permitted()))) {
+        setBusy(false);
+        setStatus("Your preferences changed. Please continue again.");
+        if (share) await withdrawChoice(user);
+        return;
+      }
       if (checkout && checkout.alreadyPaid) {
         window.location.href = "dashboard.html";
         return;
@@ -399,12 +453,13 @@
   document.getElementById("prLogoutLink").addEventListener("click", logout);
 
   onAuthStateChanged(auth, async function(user) {
+    currentUser = user;
+    refreshChoice(true);
     if (!user) {
       setStatus("Please log in to continue to payment. Redirecting\u2026");
       window.location.href = LOGIN_RETURN;
       return;
     }
-    currentUser = user;
     try { promoCode.value = sessionStorage.getItem("owdh-december-code:" + user.uid) || ""; } catch (_) {}
     if (inviteToken) {
       await activateInvitation();

@@ -12,12 +12,13 @@ function loadPage({ verified = true, apiError = false, response = { access: true
     return elements.get(id);
   };
   const calls = [];
+  const listeners = {};
   const user = { uid: "vendor", emailVerified: verified, async reload() { calls.push("reload"); },
     async getIdToken(force) { calls.push(["refresh", force]); } };
   let authChanged;
   const location = { search, href: "payment-required.html" };
   const context = { URLSearchParams, navigator: { language: "en-AU" }, console: { warn() {}, error() {} },
-    window: { location, history: { replaceState(...args) { calls.push(["history", ...args]); } } },
+    window: { location, addEventListener(name, fn) { listeners[name] = fn; }, history: { replaceState(...args) { calls.push(["history", ...args]); } } },
     document: { getElementById: element, querySelector: element, querySelectorAll: () => [] },
     auth: {}, onAuthStateChanged(_auth, fn) { authChanged = fn; },
     async callFunctionsApi(path, options) {
@@ -29,7 +30,11 @@ function loadPage({ verified = true, apiError = false, response = { access: true
   const html = fs.readFileSync(__dirname + "/../payment-required.html", "utf8");
   const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1].replace(/^\s*import[^\n]+\n/m, "");
   vm.runInNewContext(script, context);
-  return { calls, user, location, element, login: () => authChanged(user),
+  return { calls, user, location, element,
+    privacy(allowed) {
+      context.window.owdhPrivacy = { allowed: purpose => purpose === "advertising" && allowed };
+      listeners["owdh:privacy"]();
+    }, login: () => authChanged(user),
     click: () => element("goToPaymentBtn").click({ preventDefault() {} }) };
 }
 
@@ -76,4 +81,25 @@ test("ordinary unpaid signup retains membership check and paid checkout", async 
   assert.ok(page.calls.some(c => c[0] === "/verify-membership"));
   assert.ok(page.calls.some(c => c[0] === "/create-checkout-session"));
   assert.equal(page.calls.some(c => c[0] === "/redeem-founding-invite"), false);
+});
+
+test("vendor checkout honours both choices and clears a previously checked preference", async () => {
+  const page = loadPage({ search: "", response: { access:false, available:true } });
+  await page.login();
+  assert.equal(page.element("adChoice").hidden, true);
+  page.privacy(true);
+  assert.equal(page.element("adChoice").hidden, false);
+  assert.equal(page.element("allowMeasurement").checked, false);
+  const last = () => page.calls.filter(c=>c[0]==="/create-checkout-session").at(-1)[1].body;
+  await page.click();
+  assert.equal(last().measurement, undefined);
+  page.element("allowMeasurement").checked = true;
+  await page.click();
+  assert.equal(last().measurement, "vendor-meta-checkout-v1");
+  page.privacy(false);
+  assert.equal(page.element("adChoice").hidden, true);
+  assert.equal(page.element("allowMeasurement").checked, false);
+  assert.ok(page.calls.some(c => c[0] === "/withdraw-vendor-measurement"));
+  await page.click();
+  assert.equal(last().measurement, undefined);
 });

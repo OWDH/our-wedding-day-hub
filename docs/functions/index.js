@@ -14,6 +14,8 @@ const { COMPLIMENTARY_CLAIM, INVITE_COLLECTION, invitationDocumentId,
   isValidInviteRecord, hasVerifiedComplimentaryClaim } = require("./founding-invites");
 const { randomUUID } = require("node:crypto");
 const promotion = require("./december-promotion");
+const attribution = require("./vendor-subscription");
+const measurementEnabled = () => process.env.OWDH_VENDOR_MEASUREMENT === "approved-v1";
 const path = require("path");
 const os = require("os");
 const fs = require("fs");
@@ -428,6 +430,27 @@ function checkoutResponse(session) {
   };
 }
 
+app.get("/vendor-measurement", (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ available: measurementEnabled() });
+});
+
+app.post("/withdraw-vendor-measurement", async (req, res) => {
+  try {
+    const { uid } = await requireFirebaseUser(req);
+    await requireVendorAccount(uid);
+    await attribution.withdrawChoice(db, uid);
+    res.json({ ok: true });
+  } catch (error) {
+    res.status([401,403].includes(error.status) ? error.status : 503).json({error:"Unable to confirm withdrawal."});
+  }
+});
+
+async function saveMeasurementChoice(req, session, uid) {
+  if (!measurementEnabled()) return;
+  await attribution.recordChoice(db, req, session, uid, true);
+}
+
 app.post("/create-checkout-session", async (req, res) => {
   let lock;
   try {
@@ -482,6 +505,8 @@ app.post("/create-checkout-session", async (req, res) => {
           if (usePromotion && (existingSession.currency !== "aud" || existingSession.amount_total !== promotion.FEE)) {
             throw promotion.promotionError("The registration total needs verification. Contact support before paying.", 409);
           }
+          // A previous choice must never be silently reused for a new attempt.
+          await saveMeasurementChoice(req, existingSession, uid);
           return res.json(checkoutResponse(existingSession));
         }
         if (existingSession.status === "complete" && existingSession.payment_status === "unpaid") {
@@ -572,6 +597,8 @@ app.post("/create-checkout-session", async (req, res) => {
       if (session.status === "open") await stripe.checkout.sessions.expire(session.id);
       throw promotion.promotionError("The registration total needs verification. Contact support before paying.", 409);
     }
+    try { await saveMeasurementChoice(req, session, uid); }
+    catch (_) { console.warn("Optional new checkout measurement unavailable"); }
     res.json(checkoutResponse(session));
   } catch (error) {
     if (error.promotionError || error.status === 401 || error.status === 403) {
@@ -608,6 +635,8 @@ app.post("/confirm-checkout", async (req, res) => {
     res.json({
       access: result.access,
       verified: !result.paymentReview,
+      // The new flow has one revenue source. No browser fallback after an opt-out.
+      serverMeasurementMode: measurementEnabled(),
       ...(result.paymentReview && { payment_review: true }),
       ...(result.trialEndsAt && {
         promotion: { trialEndsAt: result.trialEndsAt, monthlyCents: Number(session.metadata.monthlyCents) }
@@ -838,3 +867,22 @@ exports.api = onRequest({
 exports.stripeWebhook = onRequest({
   secrets: [stripeSecret, stripeWebhookSecret]
 }, (req, res) => processStripeWebhook(req, res));
+
+// Deploy this independent trigger only after approval. No Meta request runs
+// inside the payment webhook. The signed event has to be processed first.
+const { onDocumentWritten } = require("firebase-functions/v2/firestore");
+const metaToken = defineSecret("OWDH_META_CAPI_TOKEN");
+exports.reportVendorSubscription = onDocumentWritten({
+  document: "stripeEvents/{id}", retry: true, timeoutSeconds: 45,
+  secrets: [stripeSecret, metaToken]
+}, async event => {
+  const after = event.data?.after.data();
+  if (!measurementEnabled() || after?.status !== "processed" ||
+      !attribution.eventTypes.has(after.type) || event.data.before.data()?.status === "processed") return;
+  try {
+    await attribution.processSubscription({db, stripe:getStripe(), eventId:event.params.id,
+      token:metaToken.value(), enabled:true});
+  } catch (_) {
+    throw new Error("Vendor measurement not confirmed");
+  }
+});
