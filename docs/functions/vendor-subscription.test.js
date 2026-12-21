@@ -22,7 +22,7 @@ function fixture() {
   const db = {collection:name=>({doc:id=>{
     const key=name+"/"+id;
     return {get:async()=>({data:()=>data.get(key)}), set:value=>data.set(key,value), delete:()=>data.delete(key)};
-  }}),runTransaction:fn=>fn({get:ref=>ref.get(),set:(ref,val)=>ref.set(val)})};
+  }}),runTransaction:fn=>fn({get:ref=>ref.get(),set:(ref,val)=>ref.set(val),delete:ref=>ref.delete()})};
   const stripe = { events:{retrieve:async()=>event}, invoices:{retrieve:async()=>invoice},
     subscriptions:{retrieve:async()=>subscription} };
   const calls = [];
@@ -34,7 +34,7 @@ function fixture() {
     body:{measurement:allowed?disclosure:null}}, {...session,status:"open"},uid,true);
   const run = (options={})=>processSubscription({db,stripe,eventId:"evt_fixture",enabled:true,
     token:"fixture-only",post,now:now+10,...options});
-  return {session,subscription,invoice,vendor,event,calls,choose,run,data};
+  return {db,uid,session,subscription,invoice,vendor,event,calls,choose,run,data};
 }
 test("only explicitly opted-in paid checkouts, once across retries and async notifications", async()=>{
   const f=fixture();
@@ -83,4 +83,12 @@ test("rejected delivery does not mark success, retry uses the same opaque key",a
   const claim=f.data.get("vendorAdDeliveries/"+id);
   assert.ok(!claim.done); claim.until=0;
   await f.run(); assert.equal(f.calls[0].event_id,id);
+});
+
+test("withdrawing an open checkout prevents a later conversion", async()=>{
+  const f=fixture();
+  await f.choose();
+  await require("./vendor-subscription").withdrawChoice(f.db,f.uid);
+  await f.run();
+  assert.equal(f.calls.length,0);
 });

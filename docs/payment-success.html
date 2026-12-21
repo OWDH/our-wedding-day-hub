@@ -27,6 +27,7 @@
     .success-btn:hover{background:var(--ink-mid)}
     .success-error{color:#b04545}
   </style>
+  <script defer src="consent.js?v=20261221"></script>
 </head>
 <body>
 
@@ -82,78 +83,6 @@
     }
     successBtn.style.display = "inline-flex";
     setTimeout(() => { window.location.href = "dashboard.html"; }, 1200);
-  }
-
-  const PURCHASE_DEDUPE_PREFIX = "owdh_meta_purchase:";
-
-  function hasTrackedPurchase(key) {
-    try { return window.localStorage.getItem(key) === "1"; }
-    catch (_) { return false; }
-  }
-
-  function rememberTrackedPurchase(key) {
-    try { window.localStorage.setItem(key, "1"); }
-    catch (_) { /* Browser storage can be unavailable in privacy modes. */ }
-  }
-
-  async function waitForPurchaseTracker(timeoutMs = 1500) {
-    const started = Date.now();
-    while (Date.now() - started < timeoutMs) {
-      if ((window.zaraz && typeof window.zaraz.track === "function") || typeof window.fbq === "function") return true;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    return false;
-  }
-
-  async function trackVerifiedPurchase(confirmation) {
-    if (confirmation?.serverMeasurementMode) return false;
-    if (!confirmation || confirmation.verified !== true || confirmation.payment_status !== "paid") return false;
-
-    const verifiedSessionId = String(confirmation.session_id || "");
-    const verifiedAmountCents = Number(confirmation.amount_total);
-    if (!verifiedSessionId.startsWith("cs_live_") || verifiedSessionId !== sessionId) return false;
-    if (!Number.isFinite(verifiedAmountCents) || verifiedAmountCents <= 0) return false;
-
-    // Never pass a Stripe Checkout Session ID to an advertising tool.
-    if (hasTrackedPurchase(PURCHASE_DEDUPE_PREFIX + verifiedSessionId)) return true;
-    const bytes = new TextEncoder().encode("owdh:purchase:v1:" + verifiedSessionId);
-    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-    const eventId = "owdh_pay_" + Array.from(hash, b => b.toString(16).padStart(2, "0")).join("");
-    const dedupeKey = PURCHASE_DEDUPE_PREFIX + eventId;
-    if (hasTrackedPurchase(dedupeKey)) return true;
-
-    await waitForPurchaseTracker();
-
-    const amountCents = Number(confirmation.amount_total || 0);
-    const value = amountCents > 0 ? amountCents / 100 : 0;
-    const currency = String(confirmation.currency || "AUD").toUpperCase();
-    const eventData = {
-      currency,
-      registration_type: "vendor",
-      content_type: "product",
-      content_name: confirmation.plan ? "OWDH " + confirmation.plan + " Membership" : "OWDH Vendor Membership",
-      event_id: eventId
-    };
-    if (Number.isFinite(value) && value > 0) eventData.value = value;
-
-    try {
-      if (window.zaraz && typeof window.zaraz.track === "function") {
-        await Promise.resolve(window.zaraz.track("Purchase", eventData));
-        rememberTrackedPurchase(dedupeKey);
-        return true;
-      }
-
-      if (typeof window.fbq === "function") {
-        const metaData = { ...eventData };
-        delete metaData.event_id;
-        window.fbq("track", "Purchase", metaData, { eventID: eventId });
-        rememberTrackedPurchase(dedupeKey);
-        return true;
-      }
-    } catch (err) {
-      console.warn("Verified Meta Purchase tracking failed:", err);
-    }
-    return false;
   }
 
   async function confirmWithStripe(user) {
@@ -212,8 +141,6 @@
       const confirmation = await confirmWithStripe(user);
       if (confirmation.ok) {
         showSuccess(confirmation);
-        // Membership confirmation and navigation do not depend on analytics.
-        void trackVerifiedPurchase(confirmation).catch(() => {});
       } else if (confirmation.paymentReview) {
         showError("We received your registration payment and need to review it. Please contact support before making another payment.");
       } else {
@@ -228,5 +155,6 @@
 </script>
 
 <script type="module" src="nav.js"></script>
+<div style="text-align:center;padding:12px"><button type="button" data-privacy-settings style="border:0;background:transparent;color:inherit;cursor:pointer;font:inherit;font-size:14px;text-decoration:underline;min-height:44px;padding:0 4px">Privacy Settings</button></div>
 </body>
 </html>

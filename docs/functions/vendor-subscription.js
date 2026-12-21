@@ -96,4 +96,14 @@ async function processSubscription({db, stripe, eventId, token, enabled, post, n
   return result;
 }
 
-module.exports = { recordChoice, processSubscription, subscriptionSignal, sendOnce, eventTypes, disclosure };
+async function withdrawChoice(db, uid) {
+  const vendor = (await db.collection("vendors").doc(uid).get()).data();
+  const session = vendor?.stripeCheckoutSessionId;
+  if (typeof session !== "string" || !session.startsWith("cs_live_")) return;
+  const ref = db.collection("vendorAdChoices").doc(consentKey(session));
+  await db.runTransaction(async tx => {
+    if ((await tx.get(ref)).data()?.subject === hash(uid)) tx.delete(ref);
+  });
+}
+
+module.exports = { withdrawChoice, recordChoice, processSubscription, subscriptionSignal, sendOnce, eventTypes, disclosure };

@@ -435,6 +435,17 @@ app.get("/vendor-measurement", (_req, res) => {
   res.json({ available: measurementEnabled() });
 });
 
+app.post("/withdraw-vendor-measurement", async (req, res) => {
+  try {
+    const { uid } = await requireFirebaseUser(req);
+    await requireVendorAccount(uid);
+    await attribution.withdrawChoice(db, uid);
+    res.json({ ok: true });
+  } catch (error) {
+    res.status([401,403].includes(error.status) ? error.status : 503).json({error:"Unable to confirm withdrawal."});
+  }
+});
+
 async function saveMeasurementChoice(req, session, uid) {
   if (!measurementEnabled()) return;
   await attribution.recordChoice(db, req, session, uid, true);

@@ -109,6 +109,7 @@
       .form-row .form-field:not(:last-child) { border-bottom: 1px solid var(--ink-rule); }
     }
   </style>
+  <script defer src="consent.js?v=20261221"></script>
 </head>
 <body>
 <div id="siteNav"></div>
@@ -178,7 +179,7 @@
       <p class="footer-abn">&#169; 2026 Our Wedding Day Hub</p><p class="footer-abn">ABN 76 688 637 041 &#8226; Australia</p>
     </div>
     <div class="footer-links-col"><div class="footer-links">
-      <a href="about.html">About Us</a><a href="how-it-works.html">How It Works</a><a href="pricing.html">Pricing</a><a href="contact.html">Contact Us</a><a href="privacy.html">Privacy Policy</a><a href="terms.html">Terms & Conditions</a><a href="refund-policy.html">Refund Policy</a><a href="https://www.equaldex.com/equality-index" target="_blank" rel="noopener noreferrer">Global Equality Index</a><a href="#" onclick="return false;">Events4Us (Coming Soon)</a>
+      <a href="about.html">About Us</a><a href="how-it-works.html">How It Works</a><a href="pricing.html">Pricing</a><a href="contact.html">Contact Us</a><a href="privacy.html">Privacy Policy</a> <button type="button" data-privacy-settings style="border:0;background:transparent;color:inherit;cursor:pointer;font:inherit;font-size:14px;text-decoration:underline;min-height:44px;padding:0 4px">Privacy Settings</button><a href="terms.html">Terms & Conditions</a><a href="refund-policy.html">Refund Policy</a><a href="https://www.equaldex.com/equality-index" target="_blank" rel="noopener noreferrer">Global Equality Index</a><a href="#" onclick="return false;">Events4Us (Coming Soon)</a>
     </div></div>
   </div>
   <div style="width:100%;max-width:1280px;height:1px;background:rgba(255,255,255,.08);margin:0 auto 24px;"></div>
@@ -337,9 +338,9 @@
   async function reportNewVendor(created, invited) {
     if (created !== true || invited || state.role !== 'vendor') return;
     try {
-      if (typeof window.zaraz?.track !== 'function') return;
-      const event = { registration_type: 'vendor', event_id: 'owdh_reg_' + crypto.randomUUID() };
-      await withTimeout(Promise.resolve(window.zaraz.track('CompleteRegistration', event)), 600,
+      if (!window.owdhPrivacy?.allowed('advertising')) return;
+      const id = 'owdh_reg_' + crypto.randomUUID();
+      await withTimeout(Promise.resolve(window.owdhPrivacy.registration(id)), 600,
         'Registration analytics timed out');
     } catch (_) { /* A blocked tracker must never interrupt a registration. */ }
   }
