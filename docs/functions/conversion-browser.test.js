@@ -54,3 +54,44 @@ test("all visitor pages expose choices and have no eager advertising tags", () =
     assert.doesNotMatch(html,/adsbygoogle\.js|fbevents\.js|zaraz\.track|fbq\(/,file);
   }
 });
+
+test("Pixel and Zaraz share one ID per approved action even with delayed consent readiness", async () => {
+  const events = {}, storage = new Map(), elements = {}, pixel = [], server = [];
+  const shadow = {querySelector:key=>elements[key] ||= {}};
+  const document = {readyState:'complete', body:{append(){}}, head:{append(){}},
+    querySelectorAll:()=>[], createElement:()=>({attachShadow:()=>shadow}),
+    addEventListener:(name,fn)=>events[name]=fn};
+  const purpose = {APIReady:false,purposes:{xeBX:{name:{en:'Advertising'}}},
+    set(value){this.saved=value;}, get(id){return this.saved[id];}};
+  const window = {zaraz:{consent:purpose,track:(...args)=>server.push(args)},
+    addEventListener(){}, dispatchEvent(){}, fbq:(...args)=>pixel.push(args)};
+  vm.runInNewContext(read("consent.js"), {window,document,crypto:crypto.webcrypto,URLSearchParams,
+    CustomEvent:class {},location:{pathname:'/signup.html',search:'',hash:''},
+    localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
+    setTimeout(){},clearTimeout(){}});
+  const tracks=()=>pixel.filter(x=>x[0]==='trackSingle');
+  assert.equal(tracks().length,0);
+  elements['#reject'].onclick();
+  assert.equal(server.length,0);
+  elements['#accept'].onclick();
+  assert.equal(tracks().length,1);
+  assert.equal(server.length,0);
+  purpose.APIReady=true;
+  events.zarazConsentAPIReady();
+  events.zarazConsentAPIReady();
+  const id='owdh_reg_'+crypto.randomUUID();
+  await window.owdhPrivacy.registration(id);
+  await window.owdhPrivacy.registration(id);
+  assert.deepEqual(server.map(x=>x[0]),['OWDHPageView','CompleteRegistration']);
+  assert.deepEqual(tracks().map(x=>x[2]),['PageView','CompleteRegistration']);
+  assert.deepEqual(tracks().map(x=>x[4].eventID),server.map(x=>x[1].event_id));
+  assert.equal(new Set(server.map(x=>x[1].event_id)).size,2);
+  assert.equal(server[0][1].external_id,server[1][1].external_id);
+  assert.deepEqual(Object.keys(server[1][1]).sort(),['event_id','external_id','registration_type']);
+  elements['#reject'].onclick();
+  assert.equal(purpose.saved.xeBX,false);
+  assert.equal(storage.has("owdh:ads:v1"),false);
+  await window.owdhPrivacy.registration('owdh_reg_'+crypto.randomUUID());
+  assert.equal(server.length,2);
+  assert.equal(tracks().length,2);
+});
